@@ -626,6 +626,8 @@ class _ConnectionDetailScreenState
             final phoneDisplay = PhoneCountryField.formatDisplay(
               connection.visiblePhone,
             );
+            final heroUrl =
+                (_previewAiImageUrl ?? connection.aiImageUrl)?.trim() ?? '';
 
             return Column(
               children: [
@@ -635,24 +637,16 @@ class _ConnectionDetailScreenState
                     child: Column(
                       children: [
                         22.height,
-                        ConnectionAiHeroImage(
-                          imageUrl: _previewAiImageUrl ?? connection.aiImageUrl,
-                          onTap: () {
-                            final url =
-                                (_previewAiImageUrl ?? connection.aiImageUrl)
-                                    ?.trim() ??
-                                '';
-                            if (url.isNotEmpty) {
-                              showAiImageFullView(
-                                context: context,
-                                imageUrl: url,
-                              );
-                              return;
-                            }
-                            setState(() => _aiTab = ConnectionAiTab.generation);
-                          },
-                        ),
-                        16.height,
+                        if (heroUrl.isNotEmpty) ...[
+                          ConnectionAiHeroImage(
+                            imageUrl: heroUrl,
+                            onTap: () => showAiImageFullView(
+                              context: context,
+                              imageUrl: heroUrl,
+                            ),
+                          ),
+                          16.height,
+                        ],
                         ProfileCardHeader(
                           name: shownName,
                           eyebrow: fumbleLabel.toUpperCase(),

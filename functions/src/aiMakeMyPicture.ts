@@ -7,13 +7,9 @@ import { assertMeaningfulAiPrompt } from "./aiPromptValidation";
 const db = admin.firestore();
 const bucket = () => admin.storage().bucket();
 
-/**
- * Fal FLUX.1 Kontext [max] — single reference (current profile photo).
- * Same model as Half Fumble; 1:1 for profile avatars.
- */
-const FAL_MODEL_ID = "fal-ai/flux-pro/kontext/max";
+/** Google Nano Banana 2.1 edit — profile photo plus the style request. */
+const FAL_MODEL_ID = "google/nano-banana-2.1/edit";
 const FAL_ENDPOINT = `https://fal.run/${FAL_MODEL_ID}`;
-const FAL_GUIDANCE_SCALE = 4.5;
 
 const HIDDEN_QUALITY =
   "Photorealistic, natural, believable, high-quality, visually coherent, professionally composed. Use realistic lighting, natural skin texture, believable body proportions, anatomically correct hands, and natural posture. Avoid AI-looking faces, plastic skin, excessive beauty filters, distorted hands or fingers, unnatural proportions, text, logos, captions, watermarks, or collage borders. The result must look like a real photograph suitable as a profile picture.";
@@ -72,13 +68,11 @@ async function callFalGenerate(params: {
     },
     body: JSON.stringify({
       prompt: params.prompt,
-      image_url: params.imageUrl,
+      image_urls: [params.imageUrl],
       aspect_ratio: "1:1",
       num_images: 1,
       output_format: "jpeg",
       safety_tolerance: "2",
-      guidance_scale: FAL_GUIDANCE_SCALE,
-      enhance_prompt: false,
     }),
   });
 

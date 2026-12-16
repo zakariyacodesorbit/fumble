@@ -552,31 +552,33 @@ class _AiGenerationPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _YourMemoryCard(memory: memory),
-        12.height,
-        Stack(
-          alignment: Alignment.center,
-          children: [
-            _AiMediaFrame(
-              imageUrl: imageUrl,
-              aspectRatio: 16 / 10,
-              // Hide sparkle placeholder under the loader — it reads as overlap.
-              hidePlaceholder: busy,
-              onTap: hasImage && !busy
-                  ? () => showAiImageFullView(
-                        context: context,
-                        imageUrl: imageUrl!,
-                      )
-                  : null,
-            ),
-            if (isGenerating)
-              Positioned.fill(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: const AiImageGeneratingOverlay(),
-                ),
+        if (hasImage || busy) ...[
+          12.height,
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              _AiMediaFrame(
+                imageUrl: imageUrl,
+                aspectRatio: 16 / 10,
+                // Hide sparkle placeholder under the loader — it reads as overlap.
+                hidePlaceholder: busy,
+                onTap: hasImage && !busy
+                    ? () => showAiImageFullView(
+                          context: context,
+                          imageUrl: imageUrl!,
+                        )
+                    : null,
               ),
-          ],
-        ),
+              if (isGenerating)
+                Positioned.fill(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: const AiImageGeneratingOverlay(),
+                  ),
+                ),
+            ],
+          ),
+        ],
         if (showWhosInMemory) ...[
           12.height,
           // Base44: text-[10px] font-bold uppercase tracking-[.12em]
@@ -839,35 +841,20 @@ class _AiMediaFrame extends StatelessWidget {
     final url = imageUrl?.trim() ?? '';
     final hasNetwork = url.isNotEmpty && !hidePlaceholder;
 
-    Widget media;
-    if (hasNetwork) {
-      media = CachedNetworkImage(
-        imageUrl: url,
-        fit: BoxFit.cover,
-        alignment: Alignment.center,
-        width: double.infinity,
-        height: double.infinity,
-        placeholder: (_, _) =>
-            const ColoredBox(color: AppColors.surfaceElevated),
-        errorWidget: (_, _, _) => const ColoredBox(
-          color: AppColors.surfaceElevated,
-        ),
-      );
-    } else {
-      media = const ColoredBox(color: AppColors.surfaceElevated);
-      if (!hidePlaceholder) {
-        media = const ColoredBox(
-          color: AppColors.surfaceElevated,
-          child: Center(
-            child: Icon(
-              AppIcons.autoAwesome,
-              color: AppColors.primary,
-              size: 32,
+    final media = hasNetwork
+        ? CachedNetworkImage(
+            imageUrl: url,
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+            width: double.infinity,
+            height: double.infinity,
+            placeholder: (_, _) =>
+                const ColoredBox(color: AppColors.surfaceElevated),
+            errorWidget: (_, _, _) => const ColoredBox(
+              color: AppColors.surfaceElevated,
             ),
-          ),
-        );
-      }
-    }
+          )
+        : const ColoredBox(color: AppColors.surfaceElevated);
 
     return Material(
       color: AppColors.clear,

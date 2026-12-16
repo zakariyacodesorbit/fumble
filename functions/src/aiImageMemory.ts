@@ -13,15 +13,9 @@ export const falKey = defineSecret("FAL_KEY");
 /** Backend-controlled cost (never trust the client). */
 export const IMAGE_GENERATION_TOKEN_COST = 10;
 
-/** Fal FLUX.1 Kontext [max] multi — dual headshot refs + stronger identity adherence. */
-const FAL_MODEL_ID = "fal-ai/flux-pro/kontext/max/multi";
+/** Google Nano Banana 2.1 edit — reference photos plus a written instruction. */
+const FAL_MODEL_ID = "google/nano-banana-2.1/edit";
 const FAL_ENDPOINT = `https://fal.run/${FAL_MODEL_ID}`;
-
-/**
- * Moderate CFG — strong enough for identity instructions without over-editing faces.
- * Default on Fal is 3.5; slightly higher improves prompt adherence for dual-identity locks.
- */
-const FAL_GUIDANCE_SCALE = 4.5;
 
 type GenerationStatus =
   | "pending"
@@ -183,9 +177,6 @@ async function callFalGenerate(params: {
       num_images: 1,
       output_format: "jpeg",
       safety_tolerance: "2",
-      guidance_scale: FAL_GUIDANCE_SCALE,
-      // Keep off — prompt enhancement can weaken explicit identity locks.
-      enhance_prompt: false,
     }),
   });
 

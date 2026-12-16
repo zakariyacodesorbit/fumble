@@ -34,28 +34,16 @@ class AppAppBar extends StatelessWidget implements PreferredSizeWidget {
   final double titleFontSize;
   final FontWeight titleFontWeight;
 
-  static const _brandBand = 44.0;
-  static const _brandBackBand = 52.0;
   static const _headingBand = 48.0;
 
   bool get _headingBelow => headingBelowActions && !brandTitle;
 
-  bool get _backOnBrandRow => brandTitle && showBack;
-
-  bool get _hasActions => actions != null && actions!.isNotEmpty;
-
   double get _toolbarHeight {
-    if (_backOnBrandRow) return _hasActions ? 52 : 0;
     if (_headingBelow) return 52;
     return kToolbarHeight;
   }
 
-  double get _bottomBand {
-    if (_backOnBrandRow) return _brandBackBand;
-    if (brandTitle) return _brandBand;
-    if (_headingBelow) return _headingBand;
-    return 0;
-  }
+  double get _bottomBand => _headingBelow ? _headingBand : 0;
 
   @override
   Size get preferredSize => Size.fromHeight(_toolbarHeight + _bottomBand);
@@ -93,50 +81,19 @@ class AppAppBar extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
-  Widget _brandRow(Widget label) {
-    if (!_backOnBrandRow) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: label,
-      );
-    }
-    return SizedBox(
-      height: _brandBackBand,
-      child: Row(
-        children: [
-          BackIconButton(onTap: onBack),
-          Expanded(child: Center(child: label)),
-          SizedBox(width: 40.w),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final label = _label();
     final back = leading ?? (showBack ? BackIconButton(onTap: onBack) : null);
     final headingBelow = _headingBelow;
-    final backOnBrand = _backOnBrandRow;
     return AppBar(
       toolbarHeight: _toolbarHeight,
       centerTitle: centerTitle,
-      leading: headingBelow || backOnBrand ? null : back,
-      automaticallyImplyLeading:
-          !headingBelow && !backOnBrand && (leading != null || showBack),
-      title: brandTitle || headingBelow ? null : label,
+      leading: headingBelow ? null : back,
+      automaticallyImplyLeading: !headingBelow && (leading != null || showBack),
+      title: brandTitle ? label : (headingBelow ? null : label),
       actions: actions,
-      bottom: backOnBrand && label != null
-          ? PreferredSize(
-              preferredSize: const Size.fromHeight(_brandBackBand),
-              child: _brandRow(label),
-            )
-          : brandTitle && label != null
-          ? PreferredSize(
-              preferredSize: const Size.fromHeight(_brandBand),
-              child: _brandRow(label),
-            )
-          : headingBelow
+      bottom: headingBelow
           ? PreferredSize(
               preferredSize: const Size.fromHeight(_headingBand),
               child: SizedBox(

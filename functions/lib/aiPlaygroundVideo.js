@@ -46,7 +46,7 @@ const bucket = () => admin.storage().bucket();
 /**
  * Playground Preset Video — dual identity (User A = owner, User B = connection).
  *
- * Stage 1: fal-ai/flux-pro/kontext/max/multi
+ * Stage 1: google/nano-banana-2.1/edit
  *   image_urls = [presetScene, ownerPhoto, peerPhoto]
  * Stage 2: kling/v4/reference-to-video
  *   start_image_url = personalized still; elements = [owner, peer]
@@ -54,9 +54,8 @@ const bucket = () => admin.storage().bucket();
  * Single VIDEO_GENERATION_TOKEN_COST charge for the whole workflow.
  * Separate from Wait 2 Fumble preset generation.
  */
-const FAL_IMAGE_MODEL_ID = "fal-ai/flux-pro/kontext/max/multi";
+const FAL_IMAGE_MODEL_ID = "google/nano-banana-2.1/edit";
 const FAL_IMAGE_ENDPOINT = `https://fal.run/${FAL_IMAGE_MODEL_ID}`;
-const FAL_IMAGE_GUIDANCE = 4.5;
 const FAL_VIDEO_MODEL_ID = "kling/v4/reference-to-video";
 const FAL_VIDEO_QUEUE_BASE = `https://queue.fal.run/${FAL_VIDEO_MODEL_ID}`;
 const VIDEO_DURATION_SECONDS = 8;
@@ -177,8 +176,6 @@ async function callFalPersonalizedImage(params) {
             num_images: 1,
             output_format: "jpeg",
             safety_tolerance: "2",
-            guidance_scale: FAL_IMAGE_GUIDANCE,
-            enhance_prompt: false,
         }),
     });
     if (!response.ok) {

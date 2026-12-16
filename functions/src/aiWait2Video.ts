@@ -436,9 +436,8 @@ export const generateWait2AiVideo = onCall(
 );
 
 /** Stage 1 — dual-ref identity transfer onto the preset still. */
-const FAL_PRESET_IMAGE_MODEL_ID = "fal-ai/flux-pro/kontext/max/multi";
+const FAL_PRESET_IMAGE_MODEL_ID = "google/nano-banana-2.1/edit";
 const FAL_PRESET_IMAGE_ENDPOINT = `https://fal.run/${FAL_PRESET_IMAGE_MODEL_ID}`;
-const FAL_PRESET_IMAGE_GUIDANCE = 4.5;
 
 /**
  * Stage 1 prompt: Image 1 = original preset scene, Image 2 = profile identity.
@@ -536,8 +535,6 @@ async function callFalPresetPersonalizedImage(params: {
       num_images: 1,
       output_format: "jpeg",
       safety_tolerance: "2",
-      guidance_scale: FAL_PRESET_IMAGE_GUIDANCE,
-      enhance_prompt: false,
     }),
   });
 

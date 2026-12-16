@@ -41,13 +41,9 @@ const aiImageMemory_1 = require("./aiImageMemory");
 const aiPromptValidation_1 = require("./aiPromptValidation");
 const db = admin.firestore();
 const bucket = () => admin.storage().bucket();
-/**
- * Fal FLUX.1 Kontext [max] — single reference image (Fumbler's profile photo).
- * Half Fumble has no second person; do not use the multi endpoint.
- */
-const FAL_MODEL_ID = "fal-ai/flux-pro/kontext/max";
+/** Google Nano Banana 2.1 edit — the Fumbler's profile photo is the reference. */
+const FAL_MODEL_ID = "google/nano-banana-2.1/edit";
 const FAL_ENDPOINT = `https://fal.run/${FAL_MODEL_ID}`;
-const FAL_GUIDANCE_SCALE = 4.5;
 /**
  * Stable Half Fumble quality + negative constraints (V2).
  * Identity, single-person, memory, and mode rules are built in buildHalfFumbleImagePrompt.
@@ -173,13 +169,11 @@ async function callFalGenerate(params) {
         },
         body: JSON.stringify({
             prompt: params.prompt,
-            image_url: params.imageUrl,
+            image_urls: [params.imageUrl],
             aspect_ratio: "16:9",
             num_images: 1,
             output_format: "jpeg",
             safety_tolerance: "2",
-            guidance_scale: FAL_GUIDANCE_SCALE,
-            enhance_prompt: false,
         }),
     });
     if (!response.ok) {

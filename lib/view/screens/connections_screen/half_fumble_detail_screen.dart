@@ -522,6 +522,7 @@ class _HalfFumbleDetailScreenState
             final phoneDisplay = PhoneCountryField.formatDisplay(phoneRaw);
             final phone = phoneDisplay.isEmpty ? null : phoneDisplay;
             final aiImageUrl = _previewAiImageUrl ?? half.aiImageUrl;
+            final heroUrl = aiImageUrl?.trim() ?? '';
             final busy = _saving || _generatingImage;
             final canGenerateImage = _note.text.trim().isNotEmpty ||
                 (hasLocation &&
@@ -532,18 +533,16 @@ class _HalfFumbleDetailScreenState
               child: Column(
                 children: [
                   8.height,
-                  ConnectionAiHeroImage(
-                    imageUrl: aiImageUrl,
-                    onTap: (aiImageUrl?.trim().isNotEmpty ?? false)
-                        ? () => showAiImageFullView(
-                              context: context,
-                              imageUrl: aiImageUrl!,
-                            )
-                        : () => setState(
-                              () => _aiTab = ConnectionAiTab.generation,
-                            ),
-                  ),
-                  16.height,
+                  if (heroUrl.isNotEmpty) ...[
+                    ConnectionAiHeroImage(
+                      imageUrl: heroUrl,
+                      onTap: () => showAiImageFullView(
+                        context: context,
+                        imageUrl: heroUrl,
+                      ),
+                    ),
+                    16.height,
+                  ],
                   ProfileCardHeader(
                     name: shownName,
                     eyebrow: statusLabel,

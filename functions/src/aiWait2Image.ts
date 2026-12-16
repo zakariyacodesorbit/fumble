@@ -8,16 +8,13 @@ const db = admin.firestore();
 const bucket = () => admin.storage().bucket();
 
 /** Text-to-image (no refs). */
-const FAL_T2I_MODEL = "fal-ai/flux-pro/v1.1";
+const FAL_T2I_MODEL = "google/nano-banana-2.1";
 /** Image + reference guidance (1+ refs). */
-const FAL_REF_MODEL = "fal-ai/flux-pro/kontext/max/multi";
-const FAL_GUIDANCE_SCALE = 4.5;
+const FAL_REF_MODEL = "google/nano-banana-2.1/edit";
 const MAX_REFS = 4;
 const MIN_PROMPT_CHARS = 8;
-/** Matches Wait 2 UI preview — vertical phone frame (Base44 aspect-[9/16]). */
+/** Matches Wait 2 UI preview — vertical phone frame. */
 const IMAGE_ASPECT_RATIO = "9:16";
-/** Fal flux preset for 9:16 (576×1024). */
-const IMAGE_SIZE_PRESET = "portrait_16_9";
 
 type GenerationStatus =
   | "pending"
@@ -89,7 +86,7 @@ async function callFalTextToImage(params: {
     },
     body: JSON.stringify({
       prompt: params.prompt,
-      image_size: IMAGE_SIZE_PRESET,
+      aspect_ratio: IMAGE_ASPECT_RATIO,
       num_images: 1,
       output_format: "jpeg",
       safety_tolerance: "2",
@@ -129,8 +126,6 @@ async function callFalWithRefs(params: {
       num_images: 1,
       output_format: "jpeg",
       safety_tolerance: "2",
-      guidance_scale: FAL_GUIDANCE_SCALE,
-      enhance_prompt: false,
     }),
   });
   if (!response.ok) {
