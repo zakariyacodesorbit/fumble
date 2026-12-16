@@ -68,6 +68,7 @@ class ProfileCardHeader extends StatelessWidget {
     this.showActions = true,
     this.showEmail = true,
     this.showWhatsAppIcon = false,
+    this.showInlineWhatsAppIcon,
     this.onCall,
     this.onText,
     this.onWhatsApp,
@@ -127,8 +128,10 @@ class ProfileCardHeader extends StatelessWidget {
   final bool showActions;
   final bool showEmail;
 
-  /// Small WhatsApp badge beside name / phone (connection detail).
+  /// Small WhatsApp badge beside name / phone. Defaults to [showWhatsAppIcon].
+  /// Pass false to keep the WhatsApp action button without the inline glyphs.
   final bool showWhatsAppIcon;
+  final bool? showInlineWhatsAppIcon;
   final VoidCallback? onCall;
   final VoidCallback? onText;
   final VoidCallback? onWhatsApp;
@@ -139,6 +142,7 @@ class ProfileCardHeader extends StatelessWidget {
     final bioText = bio?.trim() ?? '';
     final showBioRow =
         showBio && (editingBio || !hideBioWhenEmpty || bioText.isNotEmpty);
+    final inlineWhatsApp = showInlineWhatsAppIcon ?? showWhatsAppIcon;
 
     return SizedBox(
       width: double.infinity,
@@ -178,7 +182,7 @@ class ProfileCardHeader extends StatelessWidget {
         _NameRow(
           name: name,
           showEditIcon: showNameEditIcon,
-          showWhatsAppIcon: showWhatsAppIcon,
+          showWhatsAppIcon: inlineWhatsApp,
           editing: editingName,
           controller: nameController,
           onTap: onNameTap,
@@ -246,7 +250,7 @@ class ProfileCardHeader extends StatelessWidget {
                 value: phone,
                 emptyLabel: emptyPhoneLabel,
                 onTap: onPhoneTap,
-                showWhatsAppIcon: showWhatsAppIcon,
+                showWhatsAppIcon: inlineWhatsApp,
                 onWhatsApp: onWhatsApp,
               ),
             if (showEmail) ...[

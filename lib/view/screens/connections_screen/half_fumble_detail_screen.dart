@@ -557,7 +557,8 @@ class _HalfFumbleDetailScreenState
                     phone: phone,
                     hideBioWhenEmpty: true,
                     showEmail: false,
-                    showNameEditIcon: !busy,
+                    showNameEditIcon: false,
+                    showInlineWhatsAppIcon: false,
                     editingName: _editingName,
                     nameController: _name,
                     onNameTap: busy

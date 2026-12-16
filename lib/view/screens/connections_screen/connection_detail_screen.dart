@@ -413,9 +413,7 @@ class _ConnectionDetailScreenState
           lockedId = locked.generationId;
         }
 
-        if (ownerUid != null &&
-            ownerUid.isNotEmpty &&
-            imageUrl.isNotEmpty) {
+        if (ownerUid != null && ownerUid.isNotEmpty && imageUrl.isNotEmpty) {
           await connections.applyLockedAiImage(
             ownerUid: ownerUid,
             peerUid: peerUid,
@@ -527,235 +525,252 @@ class _ConnectionDetailScreenState
         await _onBack();
       },
       child: BaseScreenWidget(
-      builder: (context) => ScaffoldContent(
-        appBar: AppAppBar(
-          title: AppConstant.brand,
-          brandTitle: true,
-          showBack: true,
-          onBack: _saving ? null : () => unawaited(_onBack()),
-          actions: [
-            connectionsAsync.maybeWhen(
-              data: (connections) {
-                Connection? match;
-                for (final c in connections) {
-                  if (c.peerUid == widget.peerUid) {
-                    match = c;
-                    break;
+        builder: (context) => ScaffoldContent(
+          appBar: AppAppBar(
+            title: AppConstant.brand,
+            brandTitle: true,
+            showBack: true,
+            onBack: _saving ? null : () => unawaited(_onBack()),
+            actions: [
+              AiCoinsBadge(
+                count: aiCoins,
+                padding: EdgeInsets.zero,
+                onTap: ProfileActions.showAiImageComingSoon,
+              ),
+              connectionsAsync.maybeWhen(
+                data: (connections) {
+                  Connection? match;
+                  for (final c in connections) {
+                    if (c.peerUid == widget.peerUid) {
+                      match = c;
+                      break;
+                    }
                   }
-                }
-                if (match == null) return const SizedBox.shrink();
-                final connection = match;
-                return IconButton(
-                  icon: const Icon(AppIcons.more, color: AppColors.textSecondary),
-                  onPressed: _saving
-                      ? null
-                      : () => ConnectionActions.showActionsSheet(
-                            context: context,
-                            ref: ref,
-                            connection: connection,
-                            popDetailOnSuccess: true,
-                          ),
-                );
-              },
-              orElse: () => const SizedBox.shrink(),
-            ),
-            AiCoinsBadge(
-              count: aiCoins,
-              onTap: ProfileActions.showAiImageComingSoon,
-            ),
-          ],
-        ),
-        body: connectionsAsync.when(
-          loading: () => const AppLoader(),
-          error: (e, _) =>
-              AppErrorState(onRetry: () => ref.invalidate(connectionsProvider)),
-          data: (connections) {
-            Connection? match;
-            for (final c in connections) {
-              if (c.peerUid == widget.peerUid) {
-                match = c;
-                break;
-              }
-            }
-            if (match == null) {
-              return Center(
-                child: AppConstant.connectionsEmptyTitle.toText(
-                  fontSize: 14,
-                  color: AppColors.textSecondary,
-                ),
-              );
-            }
-            final connection = match;
-            _ensureSeeded(connection);
-
-            final noteDirty =
-                _note.text.trim() != (connection.note?.trim() ?? '');
-            final savedPlace = connection.fumblePlace?.trim() ?? '';
-            final currentPlace = _location.text.trim();
-            final placeDirty =
-                currentPlace != savedPlace &&
-                currentPlace != AppConstant.enterFumbleLocation;
-            final currentName = _name.text.trim();
-            final nameDirty =
-                currentName.isNotEmpty && currentName != connection.name.trim();
-            final editedMoment = _editedMoment;
-            final momentDirty =
-                editedMoment != null &&
-                !_sameMinute(editedMoment, connection.fumbledAt);
-            final dirty = noteDirty || placeDirty || nameDirty || momentDirty;
-            final shownName = currentName.isNotEmpty
-                ? currentName
-                : connection.name;
-            final displayName = _firstName(shownName);
-            final ownerUid =
-                ref.read(authServiceProvider).currentUser?.uid ?? '';
-            final youInitiated = connection.youInitiated(ownerUid);
-            final fumbleLabel = youInitiated
-                ? AppConstant.youFumbled(displayName)
-                : AppConstant.fumbledYou(displayName);
-            final moment = editedMoment ?? connection.fumbledAt;
-            final dateLabel = DateFormat('d MMMM yyyy').format(moment);
-            final timeLabel = DateFormat('HH:mm').format(moment);
-            final hasLocation = _location.text.trim().isNotEmpty;
-            final locationLabel = hasLocation
-                ? _location.text.trim()
-                : AppConstant.enterFumbleLocation;
-            final whatsAppNumber = connection.visibleWhatsApp?.trim();
-            final showWhatsApp =
-                whatsAppNumber != null && whatsAppNumber.isNotEmpty;
-            final phoneDisplay = PhoneCountryField.formatDisplay(
-              connection.visiblePhone,
-            );
-            final heroUrl =
-                (_previewAiImageUrl ?? connection.aiImageUrl)?.trim() ?? '';
-
-            return Column(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Column(
-                      children: [
-                        22.height,
-                        if (heroUrl.isNotEmpty) ...[
-                          ConnectionAiHeroImage(
-                            imageUrl: heroUrl,
-                            onTap: () => showAiImageFullView(
+                  if (match == null) return const SizedBox.shrink();
+                  final connection = match;
+                  return Transform.translate(
+                    offset: const Offset(-12, 0),
+                    child: IconButton(
+                      icon: const Icon(
+                        AppIcons.more,
+                        color: AppColors.textSecondary,
+                      ),
+                      padding: const EdgeInsets.only(right: 0),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 40,
+                      ),
+                      onPressed: _saving
+                          ? null
+                          : () => ConnectionActions.showActionsSheet(
                               context: context,
-                              imageUrl: heroUrl,
+                              ref: ref,
+                              connection: connection,
+                              popDetailOnSuccess: true,
                             ),
-                          ),
-                          16.height,
-                        ],
-                        ProfileCardHeader(
-                          name: shownName,
-                          eyebrow: fumbleLabel.toUpperCase(),
-                          // Base44: text-xs tracking-[.2em], h-24 avatar, text-3xl font-black
-                          eyebrowFontSize: 12,
-                          eyebrowLetterSpacing: 2.4,
-                          avatarSize: 96,
-                          nameFontSize: 30,
-                          nameFontWeight: AppStyle.w900,
-                          photoUrl: connection.photoUrl,
-                          bio: connection.bio,
-                          phone: phoneDisplay.isEmpty ? null : phoneDisplay,
-                          hideBioWhenEmpty: true,
-                          showEmail: false,
-                          showNameEditIcon: !_saving,
-                          editingName: _editingName,
-                          nameController: _name,
-                          onNameTap: _saving
-                              ? null
-                              : () => setState(() => _editingName = true),
-                          onNameTapOutside: () =>
-                              setState(() => _editingName = false),
-                          showWhatsAppIcon: showWhatsApp,
-                          emptyPhoneLabel: 'No phone number',
-                          topSpacing: 0,
-                          onCall: () => ConnectionDetailActions.call(
-                            connection.visiblePhone,
-                          ),
-                          onText: () => ConnectionDetailActions.text(
-                            connection.visiblePhone,
-                          ),
-                          onWhatsApp: showWhatsApp
-                              ? () => ConnectionDetailActions.whatsApp(
+                    ),
+                  );
+                },
+                orElse: () => const SizedBox.shrink(),
+              ),
+            ],
+          ),
+          body: connectionsAsync.when(
+            loading: () => const AppLoader(),
+            error: (e, _) => AppErrorState(
+              onRetry: () => ref.invalidate(connectionsProvider),
+            ),
+            data: (connections) {
+              Connection? match;
+              for (final c in connections) {
+                if (c.peerUid == widget.peerUid) {
+                  match = c;
+                  break;
+                }
+              }
+              if (match == null) {
+                return Center(
+                  child: AppConstant.connectionsEmptyTitle.toText(
+                    fontSize: 14,
+                    color: AppColors.textSecondary,
+                  ),
+                );
+              }
+              final connection = match;
+              _ensureSeeded(connection);
+
+              final noteDirty =
+                  _note.text.trim() != (connection.note?.trim() ?? '');
+              final savedPlace = connection.fumblePlace?.trim() ?? '';
+              final currentPlace = _location.text.trim();
+              final placeDirty =
+                  currentPlace != savedPlace &&
+                  currentPlace != AppConstant.enterFumbleLocation;
+              final currentName = _name.text.trim();
+              final nameDirty =
+                  currentName.isNotEmpty &&
+                  currentName != connection.name.trim();
+              final editedMoment = _editedMoment;
+              final momentDirty =
+                  editedMoment != null &&
+                  !_sameMinute(editedMoment, connection.fumbledAt);
+              final dirty = noteDirty || placeDirty || nameDirty || momentDirty;
+              final shownName = currentName.isNotEmpty
+                  ? currentName
+                  : connection.name;
+              final displayName = _firstName(shownName);
+              final ownerUid =
+                  ref.read(authServiceProvider).currentUser?.uid ?? '';
+              final youInitiated = connection.youInitiated(ownerUid);
+              final fumbleLabel = youInitiated
+                  ? AppConstant.youFumbled(displayName)
+                  : AppConstant.fumbledYou(displayName);
+              final moment = editedMoment ?? connection.fumbledAt;
+              final dateLabel = DateFormat('d MMMM yyyy').format(moment);
+              final timeLabel = DateFormat('HH:mm').format(moment);
+              final hasLocation = _location.text.trim().isNotEmpty;
+              final locationLabel = hasLocation
+                  ? _location.text.trim()
+                  : AppConstant.enterFumbleLocation;
+              final whatsAppNumber = connection.visibleWhatsApp?.trim();
+              final showWhatsApp =
+                  whatsAppNumber != null && whatsAppNumber.isNotEmpty;
+              final phoneDisplay = PhoneCountryField.formatDisplay(
+                connection.visiblePhone,
+              );
+              final heroUrl =
+                  (_previewAiImageUrl ?? connection.aiImageUrl)?.trim() ?? '';
+
+              return Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Column(
+                        children: [
+                          22.height,
+                          if (heroUrl.isNotEmpty) ...[
+                            ConnectionAiHeroImage(
+                              imageUrl: heroUrl,
+                              onTap: () => showAiImageFullView(
+                                context: context,
+                                imageUrl: heroUrl,
+                              ),
+                            ),
+                            16.height,
+                          ],
+                          ProfileCardHeader(
+                            name: shownName,
+                            eyebrow: fumbleLabel.toUpperCase(),
+                            // Base44: text-xs tracking-[.2em], h-24 avatar, text-3xl font-black
+                            eyebrowFontSize: 12,
+                            eyebrowLetterSpacing: 2.4,
+                            avatarSize: 96,
+                            nameFontSize: 30,
+                            nameFontWeight: AppStyle.w900,
+                            photoUrl: connection.photoUrl,
+                            bio: connection.bio,
+                            phone: phoneDisplay.isEmpty ? null : phoneDisplay,
+                            hideBioWhenEmpty: true,
+                            showEmail: false,
+                            showNameEditIcon: false,
+                            showInlineWhatsAppIcon: false,
+                            editingName: _editingName,
+                            nameController: _name,
+                            onNameTap: _saving
+                                ? null
+                                : () => setState(() => _editingName = true),
+                            onNameTapOutside: () =>
+                                setState(() => _editingName = false),
+                            showWhatsAppIcon: showWhatsApp,
+                            emptyPhoneLabel: 'No phone number',
+                            topSpacing: 0,
+                            onCall: () => ConnectionDetailActions.call(
+                              connection.visiblePhone,
+                            ),
+                            onText: () => ConnectionDetailActions.text(
+                              connection.visiblePhone,
+                            ),
+                            onWhatsApp: showWhatsApp
+                                ? () => ConnectionDetailActions.whatsApp(
                                     whatsAppNumber,
                                   )
-                              : null,
-                        ),
-                        24.height,
-                        FumblePreviewMomentCard(
-                          dateLabel: dateLabel,
-                          timeLabel: timeLabel,
-                          locationLabel: locationLabel,
-                          locationPlaceholder: !hasLocation,
-                          mapLocation: connection.fumbleLocation,
-                          mapQuery: hasLocation ? locationLabel : null,
-                          showDateEditIcon: false,
-                          onDateTap:
-                              _saving ? null : () => _editMoment(moment),
-                        ),
-                        16.height,
-                        ConnectionAiGroupCard(
-                          tab: _aiTab,
-                          onTabChanged: (tab) => setState(() => _aiTab = tab),
-                          noteController: _note,
-                          promptController: _aiPrompt,
-                          isListening: _listening,
-                          noteEnabled:
-                              !_saving &&
-                              !_listening &&
-                              !generatingImage &&
-                              !generatingVideo &&
-                              !_lockingImage,
-                          aiImageUrl:
-                              _previewAiImageUrl ?? connection.aiImageUrl,
-                          aiVideoUrl:
-                              _previewAiVideoUrl ?? connection.aiVideoUrl,
-                          isGeneratingImage: generatingImage,
-                          isGeneratingVideo: generatingVideo,
-                          isLockingImage: _lockingImage,
-                          imageLocked: connection.hasLockedAiImage,
-                          canSaveMemory: dirty && !_saving,
-                          memorySaved: !dirty &&
-                              _note.text.trim().isNotEmpty,
-                          isVoiceStarting: _voiceStarting,
-                          onSaveMemoryTap: dirty && !_saving
-                              ? () => _onSaveNote(connection)
-                              : null,
-                          onRecordTap: _saving ||
-                                  _voiceStarting ||
-                                  generatingImage ||
-                                  generatingVideo ||
-                                  _lockingImage
-                              ? null
-                              : _toggleVoiceMemory,
-                          onGenerateTap: _saving ||
-                                  _lockingImage ||
-                                  generatingVideo
-                              ? null
-                              : () => _generateAiImage(connection),
-                          onRegenerateVideoTap: _saving ||
-                                  generatingImage ||
-                                  _lockingImage ||
-                                  generatingVideo
-                              ? null
-                              : () => _generateAiVideo(connection),
-                          onEditTap: () =>
-                              setState(() => _aiTab = ConnectionAiTab.record),
-                        ),
-                        40.height,
-                      ],
+                                : null,
+                          ),
+                          24.height,
+                          FumblePreviewMomentCard(
+                            dateLabel: dateLabel,
+                            timeLabel: timeLabel,
+                            locationLabel: locationLabel,
+                            locationPlaceholder: !hasLocation,
+                            mapLocation: connection.fumbleLocation,
+                            mapQuery: hasLocation ? locationLabel : null,
+                            showDateEditIcon: false,
+                            onDateTap: _saving
+                                ? null
+                                : () => _editMoment(moment),
+                          ),
+                          16.height,
+                          ConnectionAiGroupCard(
+                            tab: _aiTab,
+                            onTabChanged: (tab) => setState(() => _aiTab = tab),
+                            noteController: _note,
+                            promptController: _aiPrompt,
+                            isListening: _listening,
+                            noteEnabled:
+                                !_saving &&
+                                !_listening &&
+                                !generatingImage &&
+                                !generatingVideo &&
+                                !_lockingImage,
+                            aiImageUrl:
+                                _previewAiImageUrl ?? connection.aiImageUrl,
+                            aiVideoUrl:
+                                _previewAiVideoUrl ?? connection.aiVideoUrl,
+                            isGeneratingImage: generatingImage,
+                            isGeneratingVideo: generatingVideo,
+                            isLockingImage: _lockingImage,
+                            imageLocked: connection.hasLockedAiImage,
+                            canSaveMemory: dirty && !_saving,
+                            memorySaved: !dirty && _note.text.trim().isNotEmpty,
+                            isVoiceStarting: _voiceStarting,
+                            onSaveMemoryTap: dirty && !_saving
+                                ? () => _onSaveNote(connection)
+                                : null,
+                            onRecordTap:
+                                _saving ||
+                                    _voiceStarting ||
+                                    generatingImage ||
+                                    generatingVideo ||
+                                    _lockingImage
+                                ? null
+                                : _toggleVoiceMemory,
+                            onGenerateTap:
+                                _saving || _lockingImage || generatingVideo
+                                ? null
+                                : () => _generateAiImage(connection),
+                            onRegenerateVideoTap:
+                                _saving ||
+                                    generatingImage ||
+                                    _lockingImage ||
+                                    generatingVideo
+                                ? null
+                                : () => _generateAiVideo(connection),
+                            onEditTap: () =>
+                                setState(() => _aiTab = ConnectionAiTab.record),
+                          ),
+                          40.height,
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
-    ),
     );
   }
 }

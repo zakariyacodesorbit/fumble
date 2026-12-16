@@ -7,17 +7,26 @@ import 'package:fumble/utils/style.dart';
 
 /// Base44 AI credits badge — tilted gold ellipses + Great Vibes numerals.
 class AiCoinsBadge extends StatelessWidget {
-  const AiCoinsBadge({super.key, required this.count, this.onTap});
+  const AiCoinsBadge({
+    super.key,
+    required this.count,
+    this.onTap,
+    this.padding = const EdgeInsets.only(right: 8),
+  });
 
   final int count;
   final VoidCallback? onTap;
+
+  /// Space around the coin. Detail screens that place the menu beside it
+  /// pass [EdgeInsets.zero] so the two sit closer.
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
     final label = count > 999 ? '999+' : '$count';
 
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
+      padding: padding,
       child: Tooltip(
         message: '$count AI credits',
         child: Material(

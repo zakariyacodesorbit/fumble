@@ -23,7 +23,6 @@ import 'package:fumble/view/screens/my_fumble_screen/components/make_my_picture_
 import 'package:fumble/view/screens/my_fumble_screen/components/my_fumble_edit_card.dart';
 import 'package:fumble/view/screens/my_fumble_screen/components/my_fumble_identity_card.dart';
 import 'package:fumble/view/screens/my_fumble_screen/components/my_fumble_voice_card.dart';
-import 'package:fumble/view/screens/my_fumble_screen/components/my_fumble_you_are_card.dart';
 import 'package:fumble/view/screens/my_fumble_screen/components/profile_actions.dart';
 import 'package:fumble/view/screens/setting_screen/components/setting_actions.dart';
 import 'package:fumble/view/widgets/base/base_screen_widget.dart';
@@ -610,11 +609,6 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> with RouteAware {
                       onGenerate: _generateAiPicture,
                     )
                   : null,
-            ),
-            16.height,
-            MyFumbleYouAreCard(
-              gender: profile.gender,
-              onChanged: (value) => ProfileActions.updateGender(ref, value),
             ),
             16.height,
             MyFumbleVoiceCard(
