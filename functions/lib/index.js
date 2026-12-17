@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reportUser = exports.acceptHalfFumble = exports.rotateFumbleCode = exports.completeFumble = exports.resolveFumble = exports.claimProfilePhone = exports.validateFumbleMemory = exports.cloneVoiceTemplate = exports.seedCatalogPresets = exports.generatePlaygroundAiVideo = exports.generateWait2PresetAiVideo = exports.generateWait2AiVideo = exports.generateWait2AiImage = exports.generateMakeMyPictureAi = exports.generateHalfFumbleAiImageMemory = exports.getAiVideoGenerationStatus = exports.generateAiVideoMemory = exports.getAiImageGenerationStatus = exports.lockAiImageMemory = exports.generateAiImageMemory = void 0;
+exports.reportUser = exports.acceptHalfFumble = exports.rotateFumbleCode = exports.completeFumble = exports.resolveFumble = exports.claimProfilePhone = exports.validateWait2Story = exports.validateFumbleMemory = exports.cloneVoiceTemplate = exports.seedCatalogPresets = exports.generatePlaygroundAiVideo = exports.generateWait2PresetAiVideo = exports.generateWait2AiVideo = exports.generateWait2AiImage = exports.generateMakeMyPictureAi = exports.generateHalfFumbleAiImageMemory = exports.getAiVideoGenerationStatus = exports.generateAiVideoMemory = exports.getAiImageGenerationStatus = exports.lockAiImageMemory = exports.generateAiImageMemory = void 0;
 const admin = __importStar(require("firebase-admin"));
 const https_1 = require("firebase-functions/v2/https");
 const v2_1 = require("firebase-functions/v2");
@@ -64,6 +64,8 @@ var aiVoiceClone_1 = require("./aiVoiceClone");
 Object.defineProperty(exports, "cloneVoiceTemplate", { enumerable: true, get: function () { return aiVoiceClone_1.cloneVoiceTemplate; } });
 var validateFumbleMemory_1 = require("./validateFumbleMemory");
 Object.defineProperty(exports, "validateFumbleMemory", { enumerable: true, get: function () { return validateFumbleMemory_1.validateFumbleMemory; } });
+var validateWait2Story_1 = require("./validateWait2Story");
+Object.defineProperty(exports, "validateWait2Story", { enumerable: true, get: function () { return validateWait2Story_1.validateWait2Story; } });
 var claimProfilePhone_1 = require("./claimProfilePhone");
 Object.defineProperty(exports, "claimProfilePhone", { enumerable: true, get: function () { return claimProfilePhone_1.claimProfilePhone; } });
 const db = admin.firestore();

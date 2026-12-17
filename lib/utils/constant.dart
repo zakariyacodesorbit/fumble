@@ -458,6 +458,7 @@ abstract final class AppConstant {
       'Describe what is happening in the scene.';
   static const String wait2PromptTooLong =
       'Keep your story to 45 words or fewer.';
+  static const String wait2CheckingStory = 'CHECKING THE STORY…';
   static const String wait2NeedCompleteStory =
       "Your story needs where you are, who's included, and what you're doing.";
   static const String wait2NeedGalleryPhotos =

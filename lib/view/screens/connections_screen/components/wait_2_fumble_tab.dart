@@ -17,12 +17,12 @@ import 'package:fumble/services/ai/wait_2_ai_image_service.dart';
 import 'package:fumble/services/network/connection_manager.dart';
 import 'package:fumble/services/network/network_guard.dart';
 import 'package:fumble/services/storage/wait2_media_service.dart';
+import 'package:fumble/services/ai/wait2_story_validation_service.dart';
 import 'package:fumble/state/controllers/paginated_presets_controller.dart';
 import 'package:fumble/state/providers/app_providers.dart';
 import 'package:fumble/utils/app_assets.dart';
 import 'package:fumble/utils/constant.dart';
 import 'package:fumble/utils/style.dart';
-import 'package:fumble/utils/wait2_story_prompt_validator.dart';
 import 'package:fumble/view/screens/connections_screen/components/ai_image_generating_overlay.dart';
 import 'package:fumble/view/screens/connections_screen/wait2_preset_detail_screen.dart';
 import 'package:fumble/view/screens/fumble_screen/components/fumble_preview_actions.dart';
@@ -56,6 +56,8 @@ class _Wait2FumbleTabState extends ConsumerState<Wait2FumbleTab> {
   var _uploading = false;
   var _listening = false;
   var _voiceStarting = false;
+  var _checkingStory = false;
+  Wait2StoryCheck? _storyCheck;
 
   /// Local picks before upload (refs for AI image, sources for gallery video).
   final List<XFile> _pickedImages = [];
@@ -151,24 +153,50 @@ class _Wait2FumbleTabState extends ConsumerState<Wait2FumbleTab> {
   }
 
   Future<void> _onGenerate() async {
-    if (_generating || _uploading) return;
+    if (_generating || _uploading || _checkingStory) return;
     if (!await NetworkGuard.ensureOnline()) return;
     final prompt = _prompt.text.trim();
-    final story = Wait2StoryPromptValidator.validate(prompt);
-    if (!story.canGenerate) {
-      final hints = story.missingHints;
-      showAppToast(
-        hints.isEmpty
-            ? AppConstant.wait2NeedCompleteStory
-            : hints.join(' '),
-        isError: true,
-      );
+    if (prompt.isEmpty) {
+      showAppToast(AppConstant.wait2NeedPrompt, isError: true);
+      return;
+    }
+    if (_wordCount > AppConstant.wait2MaxWords) {
+      showAppToast(AppConstant.wait2PromptTooLong, isError: true);
       return;
     }
 
     final useAiImage = _mediaSource == _MediaSource.generateWithAi;
     if (!useAiImage && _pickedImages.isEmpty) {
       showAppToast(AppConstant.wait2NeedGalleryPhotos, isError: true);
+      return;
+    }
+
+    setState(() => _checkingStory = true);
+    late final Wait2StoryCheck story;
+    try {
+      story = await ref
+          .read(wait2StoryValidationServiceProvider)
+          .validate(prompt);
+    } on Wait2StoryValidationException catch (e) {
+      if (mounted) {
+        setState(() => _checkingStory = false);
+        showAppToast(e.message, isError: true);
+      }
+      return;
+    } catch (_) {
+      if (mounted) {
+        setState(() => _checkingStory = false);
+        showAppToast(AppConstant.somethingWrong, isError: true);
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _storyCheck = story;
+      _checkingStory = false;
+    });
+    if (!story.complete || story.story != prompt) {
+      showAppToast(AppConstant.wait2NeedCompleteStory, isError: true);
       return;
     }
 
@@ -256,8 +284,6 @@ class _Wait2FumbleTabState extends ConsumerState<Wait2FumbleTab> {
     final busy = _generating || _uploading || remoteRunning.isNotEmpty;
     final remoteRunningIsImage =
         remoteRunning.isNotEmpty ? remoteRunning.first.isImage : null;
-    final story = Wait2StoryPromptValidator.validate(_prompt.text);
-    final canGenerateStory = story.canGenerate;
 
     final content = ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -286,6 +312,8 @@ class _Wait2FumbleTabState extends ConsumerState<Wait2FumbleTab> {
             busy: busy,
             uploading: _uploading,
             generating: _generating,
+            checkingStory: _checkingStory,
+            storyCheck: _storyCheck,
             onPromptChanged: _onPromptEdited,
             onMediaSourceChanged: (source) => setState(() {
               _mediaSource = source;
@@ -296,7 +324,7 @@ class _Wait2FumbleTabState extends ConsumerState<Wait2FumbleTab> {
             onGenerate: busy ||
                     _listening ||
                     _voiceStarting ||
-                    !canGenerateStory
+                    _checkingStory
                 ? null
                 : _onGenerate,
             pickedImages: _pickedImages,
@@ -560,6 +588,8 @@ class _MakeYourOwnCard extends StatelessWidget {
     required this.busy,
     required this.uploading,
     required this.generating,
+    required this.checkingStory,
+    required this.storyCheck,
     required this.onPromptChanged,
     required this.onMediaSourceChanged,
     required this.onAddReference,
@@ -577,6 +607,8 @@ class _MakeYourOwnCard extends StatelessWidget {
   final bool busy;
   final bool uploading;
   final bool generating;
+  final bool checkingStory;
+  final Wait2StoryCheck? storyCheck;
   final ValueChanged<String> onPromptChanged;
   final ValueChanged<_MediaSource> onMediaSourceChanged;
   final VoidCallback onAddReference;
@@ -624,6 +656,7 @@ class _MakeYourOwnCard extends StatelessWidget {
             _TypeItCard(
               promptController: promptController,
               wordCount: wordCount,
+              storyCheck: storyCheck,
               onPromptChanged: onPromptChanged,
               onRecordTap: onRecordTap,
               isListening: isListening,
@@ -663,6 +696,8 @@ class _MakeYourOwnCard extends StatelessWidget {
             _OutlinedActionButton(
               label: isListening || isVoiceStarting
                   ? AppConstant.readingItMemory
+                  : checkingStory
+                  ? AppConstant.wait2CheckingStory
                   : uploading
                   ? AppConstant.wait2Uploading
                   : generating
@@ -688,6 +723,7 @@ class _TypeItCard extends StatelessWidget {
   const _TypeItCard({
     required this.promptController,
     required this.wordCount,
+    required this.storyCheck,
     required this.onPromptChanged,
     required this.onRecordTap,
     this.isListening = false,
@@ -697,6 +733,7 @@ class _TypeItCard extends StatelessWidget {
 
   final TextEditingController promptController;
   final int wordCount;
+  final Wait2StoryCheck? storyCheck;
   final ValueChanged<String> onPromptChanged;
   final VoidCallback? onRecordTap;
   final bool isListening;
@@ -705,13 +742,13 @@ class _TypeItCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Base44: rounded-xl border border-[#D9A52A]/25 bg-black/40 p-3
-    // Re-validate live from the controller so checklist tracks every edit.
+    // Marks update when the text changes, so an old check does not stay green.
     return AnimatedBuilder(
       animation: promptController,
       builder: (context, _) {
-        final live = Wait2StoryPromptValidator.validate(promptController.text);
-        final showHints = promptController.text.trim().isNotEmpty;
+        final check = storyCheck;
+        final matched =
+            check != null && promptController.text.trim() == check.story;
 
         return Container(
           width: double.infinity,
@@ -746,38 +783,20 @@ class _TypeItCard extends StatelessWidget {
                 children: [
                   _ChecklistRow(
                     label: AppConstant.wait2WhereTheyAre,
-                    done: live.whereDone,
-                    hint: showHints && !live.whereDone
-                        ? AppConstant.wait2MissingWhereHint
-                        : null,
+                    mark: _storyMark(matched, check?.where),
                   ),
                   const SizedBox(height: 6),
                   _ChecklistRow(
                     label: AppConstant.wait2WhosIncluded,
-                    done: live.whoDone,
-                    hint: showHints && !live.whoDone
-                        ? AppConstant.wait2MissingWhoHint
-                        : null,
+                    mark: _storyMark(matched, check?.who),
                   ),
                   const SizedBox(height: 6),
                   _ChecklistRow(
                     label: AppConstant.wait2WhatYouAreDoing,
-                    done: live.whatDone,
-                    hint: showHints && !live.whatDone
-                        ? AppConstant.wait2MissingWhatHint
-                        : null,
+                    mark: _storyMark(matched, check?.what),
                   ),
                 ],
               ),
-              if (showHints && live.gibberish) ...[
-                8.height,
-                AppConstant.aiPromptNeedMeaningful.toText(
-                  color: AppColors.error,
-                  fontSize: 11,
-                  fontWeight: AppStyle.w500,
-                  maxLine: 3,
-                ),
-              ],
               8.height,
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -856,30 +875,41 @@ class _TypeItCard extends StatelessWidget {
   }
 }
 
+enum _StoryMark { waiting, passed, missed }
+
+_StoryMark _storyMark(bool matched, bool? value) {
+  if (!matched || value == null) return _StoryMark.waiting;
+  return value ? _StoryMark.passed : _StoryMark.missed;
+}
+
 class _ChecklistRow extends StatelessWidget {
-  const _ChecklistRow({
-    required this.label,
-    this.done = false,
-    this.hint,
-  });
+  const _ChecklistRow({required this.label, required this.mark});
 
   final String label;
-  final bool done;
-  final String? hint;
+  final _StoryMark mark;
 
   @override
   Widget build(BuildContext context) {
-    // Match Full Fumble memory checklist: emerald when done.
-    final border = done
+    final passed = mark == _StoryMark.passed;
+    final missed = mark == _StoryMark.missed;
+    final border = passed
         ? const Color(0xFF10B981).withValues(alpha: 0.60)
-        : AppColors.primaryMuted.withValues(alpha: 0.40);
-    final bg = done
+        : missed
+        ? AppColors.error.withValues(alpha: 0.70)
+        : AppColors.textPrimary.withValues(alpha: 0.15);
+    final bg = passed
         ? const Color(0xFF10B981).withValues(alpha: 0.10)
+        : missed
+        ? AppColors.error.withValues(alpha: 0.12)
         : AppColors.clear;
-    final check = done
+    final iconColor = passed
         ? const Color(0xFF34D399)
+        : missed
+        ? AppColors.error
         : AppColors.textPrimary.withValues(alpha: 0.20);
-    final labelColor = done ? AppColors.textPrimary : AppColors.textSecondary;
+    final labelColor = passed || missed
+        ? AppColors.textPrimary
+        : AppColors.textSecondary;
 
     return Container(
       width: double.infinity,
@@ -889,34 +919,24 @@ class _ChecklistRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Icon(Icons.check_rounded, size: 12, color: check),
-              6.width,
-              Expanded(
-                child: label.toText(
-                  color: labelColor,
-                  fontSize: 10,
-                  fontWeight: AppStyle.w600,
-                  letterSpacing: 0.6,
-                  maxLine: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
+          Icon(
+            missed ? Icons.close_rounded : Icons.check_rounded,
+            size: 12,
+            color: iconColor,
           ),
-          if (hint != null) ...[
-            4.height,
-            hint!.toText(
-              color: AppColors.textSecondary,
+          6.width,
+          Expanded(
+            child: label.toText(
+              color: labelColor,
               fontSize: 10,
-              fontWeight: AppStyle.w400,
-              maxLine: 2,
+              fontWeight: AppStyle.w600,
+              letterSpacing: 0.6,
+              maxLine: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-          ],
+          ),
         ],
       ),
     );

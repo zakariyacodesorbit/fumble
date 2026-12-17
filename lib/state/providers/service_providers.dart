@@ -34,6 +34,7 @@ import '../../services/speech/voice_memory_service.dart';
 import '../../services/speech/voice_template_service.dart';
 import '../../services/ai/ai_image_memory_service.dart';
 import '../../services/ai/fumble_memory_validation_service.dart';
+import '../../services/ai/wait2_story_validation_service.dart';
 import '../../services/ai/ai_video_memory_service.dart';
 import '../../services/ai/half_fumble_ai_image_service.dart';
 import '../../services/ai/make_my_picture_ai_service.dart';
@@ -52,6 +53,11 @@ final aiImageMemoryServiceProvider = Provider<AiImageMemoryService>((ref) {
 final fumbleMemoryValidationServiceProvider =
     Provider<FumbleMemoryValidationService>((ref) {
   return FumbleMemoryValidationService();
+});
+
+final wait2StoryValidationServiceProvider =
+    Provider<Wait2StoryValidationService>((ref) {
+  return Wait2StoryValidationService();
 });
 
 final aiVideoMemoryServiceProvider = Provider<AiVideoMemoryService>((ref) {
