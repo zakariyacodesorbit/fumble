@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -6,6 +7,7 @@ import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'package:fumble/services/location/location_reading.dart';
 import 'package:fumble/utils/constant.dart';
 import 'package:fumble/view/screens/setting_screen/components/setting_actions.dart';
 
@@ -54,6 +56,45 @@ class FumbleLocation {
       longitude: position.longitude,
     );
   }
+
+  factory FumbleLocation.fromReading(LocationReading reading) {
+    return FumbleLocation(
+      latitude: reading.latitude,
+      longitude: reading.longitude,
+    );
+  }
+}
+
+/// Confirmed meeting pin. [address] is a label only and never replaces [location].
+class ConfirmedFumblePlace {
+  const ConfirmedFumblePlace({
+    required this.location,
+    this.address,
+  });
+
+  final FumbleLocation location;
+  final String? address;
+}
+
+enum LocationAcquireFailure {
+  permissionDenied,
+  servicesDisabled,
+  approximate,
+  timedOut,
+}
+
+class LocationAcquireOutcome {
+  const LocationAcquireOutcome({
+    this.reading,
+    this.acceptable = false,
+    this.failure,
+    this.approximate = false,
+  });
+
+  final LocationReading? reading;
+  final bool acceptable;
+  final LocationAcquireFailure? failure;
+  final bool approximate;
 }
 
 /// Location permission + GPS helpers for onboarding country + fumble place.
@@ -130,34 +171,193 @@ abstract final class FumbleLocationService {
     return Permission.locationWhenInUse.isGranted;
   }
 
-  /// Current coordinates when permission + services allow; otherwise null.
+  /// Info.plist purpose key for a one-time precise-location prompt on iOS.
+  static const precisePurposeKey = 'FumblePreciseMeeting';
+
+  /// Android Fused Location Provider, iOS Core Location, best navigation accuracy.
+  ///
+  /// [forceLocationManager] stays false so Android uses FusedLocationProviderClient.
+  /// Background updates stay off.
+  static LocationSettings navigationSettings() {
+    if (Platform.isAndroid) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 0,
+        forceLocationManager: false,
+        intervalDuration: const Duration(seconds: 1),
+        maxUpdateAge: const Duration(seconds: 15),
+      );
+    }
+    if (Platform.isIOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        activityType: ActivityType.otherNavigation,
+        distanceFilter: 0,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: false,
+        showBackgroundLocationIndicator: false,
+      );
+    }
+    return const LocationSettings(
+      accuracy: LocationAccuracy.bestForNavigation,
+      distanceFilter: 0,
+    );
+  }
+
+  static LocationReading readingFromPosition(Position position) {
+    return LocationReading(
+      latitude: position.latitude,
+      longitude: position.longitude,
+      accuracyMeters: position.accuracy,
+      timestamp: position.timestamp,
+    );
+  }
+
+  /// Live fixes. Callers must already have permission and location services on.
+  static Stream<LocationReading> watchFixes() {
+    return Geolocator.getPositionStream(
+      locationSettings: navigationSettings(),
+    ).map(readingFromPosition);
+  }
+
+  /// Asks iOS for temporary precise location when the grant is approximate.
+  /// Returns true when the platform still only offers an approximate fix.
+  static Future<bool> requestPreciseIfNeeded() async {
+    try {
+      final accuracy = await Geolocator.getLocationAccuracy();
+      if (accuracy != LocationAccuracyStatus.reduced) return false;
+      // iOS can grant a temporary precise fix. Android keeps the approximate
+      // grant until the person changes it in system settings.
+      if (!Platform.isIOS) return true;
+      final upgraded = await Geolocator.requestTemporaryFullAccuracy(
+        purposeKey: precisePurposeKey,
+      );
+      return upgraded == LocationAccuracyStatus.reduced;
+    } catch (e) {
+      debugPrint('[FumbleLocation] precise request failed → $e');
+      return false;
+    }
+  }
+
+  /// Listens until a fresh fix is inside [maxAccuracyMeters], or [timeout].
+  ///
+  /// A stale or wide fix is never returned as acceptable. The best fresh but
+  /// wide sample is returned only so the caller can show it and let the person
+  /// move the pin. Silent saves must check [LocationAcquireOutcome.acceptable].
+  static Future<LocationAcquireOutcome> acquire({
+    Duration timeout = const Duration(seconds: 12),
+    double maxAccuracyMeters = LocationReadingJudge.targetAccuracyMeters,
+    Duration maxAge = LocationReadingJudge.maxAge,
+  }) async {
+    if (!await hasPermission()) {
+      return const LocationAcquireOutcome(
+        failure: LocationAcquireFailure.permissionDenied,
+      );
+    }
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      return const LocationAcquireOutcome(
+        failure: LocationAcquireFailure.servicesDisabled,
+      );
+    }
+
+    final approximate = await requestPreciseIfNeeded();
+    final completer = Completer<LocationAcquireOutcome>();
+    LocationReading? bestFresh;
+    StreamSubscription<LocationReading>? sub;
+    Timer? timer;
+
+    void finish(LocationAcquireOutcome outcome) {
+      if (completer.isCompleted) return;
+      timer?.cancel();
+      unawaited(sub?.cancel());
+      completer.complete(outcome);
+    }
+
+    timer = Timer(timeout, () {
+      finish(
+        LocationAcquireOutcome(
+          reading: bestFresh,
+          acceptable: false,
+          failure: bestFresh == null
+              ? LocationAcquireFailure.timedOut
+              : (approximate
+                  ? LocationAcquireFailure.approximate
+                  : LocationAcquireFailure.timedOut),
+          approximate: approximate,
+        ),
+      );
+    });
+
+    sub = watchFixes().listen(
+      (reading) {
+        final quality = LocationReadingJudge.judge(
+          reading,
+          maxAccuracyMeters: maxAccuracyMeters,
+          maxAge: maxAge,
+        );
+        if (quality == LocationReadingQuality.acceptable) {
+          finish(
+            LocationAcquireOutcome(
+              reading: reading,
+              acceptable: true,
+              approximate: approximate,
+            ),
+          );
+          return;
+        }
+        if (quality == LocationReadingQuality.inaccurate) {
+          final current = bestFresh;
+          if (current == null ||
+              reading.accuracyMeters < current.accuracyMeters) {
+            bestFresh = reading;
+          }
+        }
+      },
+      onError: (Object error) {
+        debugPrint('[FumbleLocation] watch failed → $error');
+      },
+    );
+
+    return completer.future;
+  }
+
+  /// Meeting-place coordinates. Null unless the fix is fresh and within 30 m.
   static Future<FumbleLocation?> currentLocation() async {
     try {
-      final permitted = await hasPermission();
-      if (!permitted) {
-        debugPrint('[FumbleLocation] currentLocation: permission denied');
-        return null;
-      }
-      final servicesOn = await Geolocator.isLocationServiceEnabled();
-      if (!servicesOn) {
+      final outcome = await acquire();
+      final reading = outcome.reading;
+      if (!outcome.acceptable || reading == null) {
         debugPrint(
-          '[FumbleLocation] currentLocation: permission ok but GPS/services OFF',
+          '[FumbleLocation] currentLocation: not saved '
+          '(${outcome.failure ?? 'wide'})',
         );
         return null;
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 10),
-        ),
-      );
       debugPrint(
         '[FumbleLocation] currentLocation: ok '
-        '(${position.latitude}, ${position.longitude})',
+        '(${reading.latitude}, ${reading.longitude}) '
+        '±${reading.accuracyMeters.toStringAsFixed(0)}m',
       );
-      return FumbleLocation.fromPosition(position);
+      return FumbleLocation.fromReading(reading);
     } catch (e) {
       debugPrint('[FumbleLocation] currentLocation: failed → $e');
+      return null;
+    }
+  }
+
+  /// A fresh but coarse fix, used only to suggest a phone country code.
+  /// Still rejects a stale cache. Not used as a meeting pin.
+  static Future<FumbleLocation?> freshCoarseLocation() async {
+    try {
+      final outcome = await acquire(
+        timeout: const Duration(seconds: 8),
+        maxAccuracyMeters: 5000,
+        maxAge: const Duration(minutes: 2),
+      );
+      final reading = outcome.reading;
+      if (!outcome.acceptable || reading == null) return null;
+      return FumbleLocation.fromReading(reading);
+    } catch (_) {
       return null;
     }
   }
@@ -237,10 +437,12 @@ abstract final class FumbleLocationService {
         ? p.locality!.trim()
         : (p.subAdministrativeArea?.trim() ?? '');
     final region = p.administrativeArea?.trim() ?? '';
+    final country = p.country?.trim() ?? '';
     final label = [
       if (street.isNotEmpty) street,
       if (city.isNotEmpty) city,
       if (region.isNotEmpty && region != city) region,
+      if (country.isNotEmpty && country != city && country != region) country,
     ].join(', ');
     return label.isEmpty ? null : label;
   }

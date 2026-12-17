@@ -183,6 +183,8 @@ class ConnectionRepository {
     required String peerUid,
     String? note,
     String? fumblePlace,
+    bool clearFumblePlace = false,
+    FumbleLocation? fumbleLocation,
     String? name,
     DateTime? fumbledAt,
   }) async {
@@ -207,7 +209,16 @@ class ConnectionRepository {
         );
       }
     }
-    if (fumblePlace != null) {
+    if (fumbleLocation != null &&
+        (fumbleLocation.latitude != existing.fumbleLocation?.latitude ||
+            fumbleLocation.longitude != existing.fumbleLocation?.longitude)) {
+      updated = updated.copyWith(fumbleLocation: fumbleLocation);
+    }
+    if (clearFumblePlace) {
+      if (existing.fumblePlace != null) {
+        updated = updated.copyWith(clearFumblePlace: true);
+      }
+    } else if (fumblePlace != null) {
       final trimmed = fumblePlace.trim();
       final nextPlace = trimmed.isEmpty ? null : trimmed;
       if (nextPlace != existing.fumblePlace) {

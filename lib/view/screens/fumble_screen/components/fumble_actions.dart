@@ -41,6 +41,8 @@ abstract final class FumbleActions {
       context,
       promptIfDenied: promptIfDenied,
     );
+    // A missing or imprecise fix must not wipe a place that was already saved.
+    if (place == null) return;
     // Background publish — skip quietly when offline.
     if (!ConnectionManager().isConnected) return;
     try {

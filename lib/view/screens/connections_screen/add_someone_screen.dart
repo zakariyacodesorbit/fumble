@@ -151,11 +151,13 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
         PhoneCountryField.formatFull(dialCode: dial, national: national);
   }
 
-  Future<String?> _currentMeetingLocation() async {
-    if (!mounted) return null;
+  Future<({String? label, FumbleLocation? location})>
+      _currentMeetingLocation() async {
+    if (!mounted) return (label: null, location: null);
     final coords = await FumbleLocationService.capture(context);
-    if (coords == null) return null;
-    return FumbleLocationService.placeLabel(coords);
+    if (coords == null) return (label: null, location: null);
+    final label = await FumbleLocationService.placeLabel(coords);
+    return (label: label, location: coords);
   }
 
   static bool _isValidInviteEmail(String email) {
@@ -227,7 +229,7 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
     showLoadingDialog(message: AppConstant.loading);
     var dialogOpen = true;
     try {
-      final meetingLocation = await _currentMeetingLocation();
+      final meeting = await _currentMeetingLocation();
       final result =
           await ref.read(halfFumbleRepositoryProvider).createAndInvite(
                 inviter: profile,
@@ -235,7 +237,8 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
                 email: _email.text,
                 phone: phone,
                 whatsApp: whatsApp,
-                meetingLocation: meetingLocation,
+                meetingLocation: meeting.label,
+                meetingGeo: meeting.location,
                 meetingDate: DateTime.now(),
                 personalNote: _note.text,
               );

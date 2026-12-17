@@ -35,6 +35,7 @@ import 'package:fumble/view/widgets/feedback/app_loader.dart';
 import 'package:fumble/view/widgets/feedback/custom_snackbar.dart';
 import 'package:fumble/view/widgets/inputs/phone_country_field.dart';
 import 'package:fumble/view/widgets/layout/app_app_bar.dart';
+import 'package:fumble/view/widgets/maps/fumble_location_picker.dart';
 import 'package:fumble/view/widgets/media/ai_image_full_view.dart';
 import 'package:fumble/view/widgets/profile/profile_card.dart';
 
@@ -289,6 +290,32 @@ class _ConnectionDetailScreenState
       showAppToast(e.message, isError: true);
       return false;
     }
+  }
+
+  Future<void> _pickMeetingPlace(Connection connection) async {
+    if (_saving) return;
+    final picked = await FumbleLocationPicker.show(
+      context,
+      initial: connection.fumbleLocation,
+    );
+    if (picked == null || !mounted) return;
+    final address = picked.address?.trim();
+    final hasAddress = address != null && address.isNotEmpty;
+    setState(() {
+      _location.text = hasAddress ? address : '';
+      _saving = true;
+    });
+    final ok = await ConnectionDetailActions.saveNote(
+      ref: ref,
+      connection: connection,
+      note: connection.note ?? '',
+      fumblePlace: hasAddress ? address : null,
+      clearFumblePlace: !hasAddress,
+      fumbleLocation: picked.location,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (ok) showAppToast(AppConstant.addressSaved);
   }
 
   Future<void> _onSaveNote(Connection connection) async {
@@ -674,10 +701,14 @@ class _ConnectionDetailScreenState
               final moment = editedMoment ?? connection.fumbledAt;
               final dateLabel = DateFormat('d MMMM yyyy').format(moment);
               final timeLabel = DateFormat('HH:mm').format(moment);
-              final hasLocation = _location.text.trim().isNotEmpty;
-              final locationLabel = hasLocation
-                  ? _location.text.trim()
-                  : AppConstant.enterFumbleLocation;
+              final placeText = _location.text.trim();
+              final pin = connection.fumbleLocation;
+              final hasLocation = placeText.isNotEmpty || pin != null;
+              final locationLabel = placeText.isNotEmpty
+                  ? placeText
+                  : (pin != null
+                      ? AppConstant.pinnedLocation
+                      : AppConstant.enterFumbleLocation);
               final whatsAppNumber = connection.visibleWhatsApp?.trim();
               final showWhatsApp =
                   whatsAppNumber != null && whatsAppNumber.isNotEmpty;
@@ -749,9 +780,15 @@ class _ConnectionDetailScreenState
                             timeLabel: timeLabel,
                             locationLabel: locationLabel,
                             locationPlaceholder: !hasLocation,
-                            mapLocation: connection.fumbleLocation,
-                            mapQuery: hasLocation ? locationLabel : null,
+                            mapLocation: pin,
+                            mapQuery: pin == null && placeText.isNotEmpty
+                                ? placeText
+                                : null,
+                            locationEditAsText: true,
                             showDateEditIcon: false,
+                            onLocationTap: _saving
+                                ? null
+                                : () => _pickMeetingPlace(connection),
                             onDateTap: _saving
                                 ? null
                                 : () => _editMoment(moment),

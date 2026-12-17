@@ -17,7 +17,7 @@ abstract final class LocationCountryService {
       }
       if (!status.isGranted) return null;
 
-      final coords = await FumbleLocationService.currentLocation();
+      final coords = await FumbleLocationService.freshCoarseLocation();
       if (coords == null) return null;
 
       final placemarks = await Geocoding().placemarkFromCoordinates(

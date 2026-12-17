@@ -720,6 +720,26 @@ abstract final class AppConstant {
       'Location services are turned off on this device. Turn them on so Fumble can fill the meeting place when you Fumble someone.';
   static const String locationServicesSettingsIos =
       'Location Services are turned off. Open Settings → Privacy & Security → Location Services, turn them on, then allow Fumble While Using the App.';
+  static const String locationPickerTitle = 'Meeting place';
+  static const String locationFindingPrecise = 'Finding a precise location…';
+  static const String locationPreciseReady =
+      'Precise location found. You can still move the pin.';
+  static const String locationMovePin =
+      'Move the map so the pin sits on the meeting place.';
+  static const String locationPoorAccuracy =
+      'GPS is not precise enough yet. Move the pin, or try again.';
+  static const String locationApproximate =
+      'Precise location is off, so the circle may be wide. Move the pin to the right place.';
+  static const String locationTimedOut =
+      'Could not get a precise location. Move the pin, or try again.';
+  static const String locationServicesOffShort =
+      'Location is off. Turn it on, or move the pin if the map is already showing.';
+  static const String locationPermissionShort =
+      'Location access is off. Allow it in Settings, or move the pin if the map is already showing.';
+  static const String locationConfirm = 'Confirm location';
+  static const String locationRetry = 'Try again';
+  static const String locationUseCurrent = 'Use current location';
+  static const String pinnedLocation = 'Pinned location';
   static const String invalidQr = 'This isn\'t a valid Fumble code.';
   static const String malformedQr = 'This Fumble code is malformed.';
   static const String unsupportedQrVersion =

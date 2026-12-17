@@ -297,8 +297,11 @@ class _InvitationAcceptScreenState
     final dateLabel = DateFormat('d MMMM yyyy').format(moment);
     final timeLabel = DateFormat('HH:mm').format(moment);
     final place = invite?.meetingLocation?.trim();
-    final locationLabel =
-        (place != null && place.isNotEmpty) ? place : AppConstant.fumbleLocationNotSet;
+    final locationLabel = (place != null && place.isNotEmpty)
+        ? place
+        : (invite?.meetingGeo != null
+            ? AppConstant.pinnedLocation
+            : AppConstant.fumbleLocationNotSet);
 
     return BaseScreenWidget(
       builder: (context) => ScaffoldContent(
@@ -375,8 +378,10 @@ class _InvitationAcceptScreenState
                                 dateLabel: dateLabel,
                                 timeLabel: timeLabel,
                                 locationLabel: locationLabel,
-                                locationPlaceholder:
-                                    place == null || place.isEmpty,
+                                locationPlaceholder: (place == null ||
+                                        place.isEmpty) &&
+                                    invite?.meetingGeo == null,
+                                mapLocation: invite?.meetingGeo,
                               ),
                               if (invite?.personalNote?.trim().isNotEmpty ==
                                   true) ...[

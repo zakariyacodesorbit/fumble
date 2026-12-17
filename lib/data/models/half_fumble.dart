@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'package:fumble/services/location/fumble_location_service.dart';
+
 /// Lifecycle of an invite-based Half Fumble contact.
 enum HalfFumbleStatus {
   /// Contact saved; invitation not shared yet.
@@ -50,6 +52,7 @@ class HalfFumble {
     required this.whatsApp,
     this.photoUrl,
     this.meetingLocation,
+    this.meetingGeo,
     this.meetingDate,
     this.personalNote,
     this.invitationId,
@@ -73,6 +76,9 @@ class HalfFumble {
   final String whatsApp;
   final String? photoUrl;
   final String? meetingLocation;
+
+  /// Confirmed latitude and longitude. The address string does not replace this.
+  final FumbleLocation? meetingGeo;
   final DateTime? meetingDate;
   final String? personalNote;
   final String? invitationId;
@@ -114,6 +120,7 @@ class HalfFumble {
       whatsApp: (data['whatsApp'] as String?)?.trim() ?? '',
       photoUrl: data['photoUrl'] as String?,
       meetingLocation: (data['meetingLocation'] as String?)?.trim(),
+      meetingGeo: FumbleLocation.fromFirestore(data['meetingGeo']),
       meetingDate: asDateTime(data['meetingDate']),
       personalNote: (data['personalNote'] as String?)?.trim(),
       invitationId: data['invitationId'] as String?,
@@ -139,6 +146,7 @@ class HalfFumble {
       'whatsApp': whatsApp,
       'photoUrl': photoUrl,
       'meetingLocation': meetingLocation,
+      'meetingGeo': meetingGeo?.toGeoPoint(),
       'meetingDate': meetingDate == null
           ? null
           : Timestamp.fromDate(meetingDate!),
@@ -160,6 +168,9 @@ class HalfFumble {
     String? whatsApp,
     String? photoUrl,
     String? meetingLocation,
+    FumbleLocation? meetingGeo,
+    bool clearMeetingGeo = false,
+    bool clearMeetingLocation = false,
     DateTime? meetingDate,
     String? personalNote,
     String? invitationId,
@@ -184,7 +195,10 @@ class HalfFumble {
       phone: phone ?? this.phone,
       whatsApp: whatsApp ?? this.whatsApp,
       photoUrl: clearPhoto ? null : (photoUrl ?? this.photoUrl),
-      meetingLocation: meetingLocation ?? this.meetingLocation,
+      meetingLocation: clearMeetingLocation
+          ? null
+          : (meetingLocation ?? this.meetingLocation),
+      meetingGeo: clearMeetingGeo ? null : (meetingGeo ?? this.meetingGeo),
       meetingDate: clearMeetingDate ? null : (meetingDate ?? this.meetingDate),
       personalNote: personalNote ?? this.personalNote,
       invitationId: invitationId ?? this.invitationId,
@@ -241,6 +255,7 @@ class HalfFumbleInvitation {
     this.acceptedAt,
     this.acceptedByUserId,
     this.meetingLocation,
+    this.meetingGeo,
     this.meetingDate,
     this.personalNote,
   });
@@ -261,6 +276,7 @@ class HalfFumbleInvitation {
   final DateTime? acceptedAt;
   final String? acceptedByUserId;
   final String? meetingLocation;
+  final FumbleLocation? meetingGeo;
   final DateTime? meetingDate;
   final String? personalNote;
 
@@ -306,6 +322,7 @@ class HalfFumbleInvitation {
       acceptedAt: HalfFumble.asDateTime(data['acceptedAt']),
       acceptedByUserId: data['acceptedByUserId'] as String?,
       meetingLocation: (data['meetingLocation'] as String?)?.trim(),
+      meetingGeo: FumbleLocation.fromFirestore(data['meetingGeo']),
       meetingDate: HalfFumble.asDateTime(data['meetingDate']),
       personalNote: (data['personalNote'] as String?)?.trim(),
     );

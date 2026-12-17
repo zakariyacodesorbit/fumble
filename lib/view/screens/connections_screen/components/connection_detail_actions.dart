@@ -78,6 +78,8 @@ abstract final class ConnectionDetailActions {
     required Connection connection,
     required String note,
     String? fumblePlace,
+    bool clearFumblePlace = false,
+    FumbleLocation? fumbleLocation,
     String? name,
     DateTime? fumbledAt,
   }) async {
@@ -99,7 +101,9 @@ abstract final class ConnectionDetailActions {
             ownerUid: uid,
             peerUid: connection.peerUid,
             note: note,
-            fumblePlace: placeToSave,
+            fumblePlace: clearFumblePlace ? null : placeToSave,
+            clearFumblePlace: clearFumblePlace,
+            fumbleLocation: fumbleLocation,
             name: name,
             fumbledAt: fumbledAt,
           );

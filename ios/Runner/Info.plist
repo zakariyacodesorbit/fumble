@@ -48,7 +48,12 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Fumble uses the camera to scan Fumble QR codes when you meet someone and to take your profile photo for your Fumble card.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Fumble uses your location while you use the app to save where you met someone and to suggest your phone country code.</string>
+	<string>Fumble uses your location while you use the app to save where you met someone and to suggest your phone country code. Choose Precise Location so the meeting pin is accurate.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>FumblePreciseMeeting</key>
+		<string>Fumble needs a precise location to place the pin where you met.</string>
+	</dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Fumble uses the microphone to record your voice template for dialogue videos and short voice memories about how you met someone.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:fumble/core/config/app_urls.dart';
 import 'package:fumble/data/models/half_fumble.dart';
+import 'package:fumble/services/location/fumble_location_service.dart';
 import 'package:fumble/data/models/user_profile.dart';
 import 'package:fumble/data/repositories/fumble_code_repository.dart';
 import 'package:fumble/utils/constant.dart';
@@ -174,6 +175,7 @@ class HalfFumbleRepository {
     required String phone,
     required String whatsApp,
     String? meetingLocation,
+    FumbleLocation? meetingGeo,
     DateTime? meetingDate,
     String? personalNote,
     File? localPhoto,
@@ -274,6 +276,7 @@ class HalfFumbleRepository {
       meetingLocation: meetingLocation?.trim().isEmpty == true
           ? null
           : meetingLocation?.trim(),
+      meetingGeo: meetingGeo,
       meetingDate: meetingDate,
       personalNote: personalNote?.trim().isEmpty == true
           ? null
@@ -299,6 +302,7 @@ class HalfFumbleRepository {
       'halfFumbleId': halfId,
       'status': HalfFumbleStatus.invitationSent.firestoreValue,
       'meetingLocation': half.meetingLocation,
+      'meetingGeo': half.meetingGeo?.toGeoPoint(),
       'meetingDate': half.meetingDate == null
           ? null
           : Timestamp.fromDate(half.meetingDate!),
@@ -418,6 +422,9 @@ class HalfFumbleRepository {
     required String halfFumbleId,
     String? personalNote,
     String? meetingLocation,
+    bool clearMeetingLocation = false,
+    FumbleLocation? meetingGeo,
+    bool writeMeetingGeo = false,
     String? name,
     DateTime? meetingDate,
     String? invitationId,
@@ -428,7 +435,8 @@ class HalfFumbleRepository {
     final savedPlace = (place == null || place.isEmpty) ? null : place;
     final data = <String, dynamic>{
       'personalNote': (note == null || note.isEmpty) ? null : note,
-      'meetingLocation': savedPlace,
+      'meetingLocation': clearMeetingLocation ? null : savedPlace,
+      if (writeMeetingGeo) 'meetingGeo': meetingGeo?.toGeoPoint(),
       'updatedAt': FieldValue.serverTimestamp(),
       if (nextName != null && nextName.isNotEmpty) 'name': nextName,
       if (meetingDate != null) 'meetingDate': Timestamp.fromDate(meetingDate),
@@ -439,7 +447,8 @@ class HalfFumbleRepository {
       final invite = invitationId?.trim() ?? '';
       if (invite.isNotEmpty) {
         batch.set(_invitations.doc(invite), {
-          'meetingLocation': savedPlace,
+          'meetingLocation': clearMeetingLocation ? null : savedPlace,
+          if (writeMeetingGeo) 'meetingGeo': meetingGeo?.toGeoPoint(),
           if (meetingDate != null)
             'meetingDate': Timestamp.fromDate(meetingDate),
         }, SetOptions(merge: true));
@@ -577,6 +586,7 @@ class HalfFumbleRepository {
             ? null
             : Timestamp.fromDate(now),
         'fumblePlace': invitation.meetingLocation,
+        'fumbleLocation': invitation.meetingGeo?.toGeoPoint(),
         'initiatedBy': inviterUid,
         'fumbledAt': Timestamp.fromDate(fumbledAt),
         'updatedAt': FieldValue.serverTimestamp(),
@@ -607,6 +617,7 @@ class HalfFumbleRepository {
             ? null
             : Timestamp.fromDate(now),
         'fumblePlace': invitation.meetingLocation,
+        'fumbleLocation': invitation.meetingGeo?.toGeoPoint(),
         'initiatedBy': inviterUid,
         'fumbledAt': Timestamp.fromDate(fumbledAt),
         'updatedAt': FieldValue.serverTimestamp(),
