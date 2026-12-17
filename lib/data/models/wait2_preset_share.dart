@@ -15,6 +15,7 @@ class Wait2PresetShare {
     this.senderName,
     this.recipientName,
     this.presetTitle,
+    this.outputVideoUrl,
     this.createdAt,
     this.updatedAt,
   });
@@ -29,6 +30,8 @@ class Wait2PresetShare {
   final String? senderName;
   final String? recipientName;
   final String? presetTitle;
+  /// Generated clip the sender shared. Empty for older metadata-only shares.
+  final String? outputVideoUrl;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -52,6 +55,7 @@ class Wait2PresetShare {
       senderName: _blankToNull(data['senderName'] as String?),
       recipientName: _blankToNull(data['recipientName'] as String?),
       presetTitle: _blankToNull(data['presetTitle'] as String?),
+      outputVideoUrl: _blankToNull(data['outputVideoUrl'] as String?),
       createdAt: _asDateTime(data['createdAt']),
       updatedAt: _asDateTime(data['updatedAt']),
     );

@@ -27,9 +27,15 @@ import 'package:fumble/view/widgets/media/ai_test_video_player.dart';
 import 'package:fumble/view/widgets/media/video_player_actions.dart';
 
 class FumblePlaygroundDetailArgs {
-  const FumblePlaygroundDetailArgs({required this.adventureId});
+  const FumblePlaygroundDetailArgs({
+    required this.adventureId,
+    this.sharedByName,
+    this.sharedVideoUrl,
+  });
 
   final String adventureId;
+  final String? sharedByName;
+  final String? sharedVideoUrl;
 }
 
 class _ThreadComment {
@@ -60,9 +66,16 @@ class _PickerPerson {
 }
 
 class FumblePlaygroundDetailScreen extends ConsumerStatefulWidget {
-  const FumblePlaygroundDetailScreen({super.key, required this.adventureId});
+  const FumblePlaygroundDetailScreen({
+    super.key,
+    required this.adventureId,
+    this.sharedByName,
+    this.sharedVideoUrl,
+  });
 
   final String adventureId;
+  final String? sharedByName;
+  final String? sharedVideoUrl;
 
   @override
   ConsumerState<FumblePlaygroundDetailScreen> createState() =>
@@ -100,6 +113,25 @@ class _FumblePlaygroundDetailScreenState
         ref.read(playgroundCreationsProvider).valueOrNull ??
         const <PlaygroundCreation>[];
     return _isRemoteGenerating(creations);
+  }
+
+  Future<void> _shareWithFumble(
+    PlaygroundAdventure adventure,
+    String? videoUrl,
+  ) async {
+    if (_isBusy) return;
+    final url = videoUrl?.trim() ?? '';
+    if (!url.startsWith('https://')) {
+      showAppToast(AppConstant.shareNeedGeneratedVideo, isError: true);
+      return;
+    }
+    if (!await NetworkGuard.ensureOnline()) return;
+    if (!mounted) return;
+    await VideoPlayerActions.share(
+      context: context,
+      url: url,
+      title: adventure.title,
+    );
   }
 
   Future<bool> _confirmLeaveWhileGenerating() async {
@@ -246,8 +278,13 @@ class _FumblePlaygroundDetailScreenState
     final remoteGenerating = _isRemoteGenerating(creations);
     final generating = _generating || remoteGenerating;
     final streamedUrl = _latestAdventureVideoUrl(creations);
-    final generatedUrl = (_generatedVideoUrl ?? streamedUrl)?.trim();
+    final ownUrl = (_generatedVideoUrl ?? streamedUrl)?.trim();
+    final sharedUrl = widget.sharedVideoUrl?.trim();
+    final generatedUrl = (ownUrl != null && ownUrl.isNotEmpty)
+        ? ownUrl
+        : (sharedUrl != null && sharedUrl.isNotEmpty ? sharedUrl : null);
     final hasGenerated = generatedUrl != null && generatedUrl.isNotEmpty;
+    final canShare = ownUrl != null && ownUrl.startsWith('https://');
 
     _PickerPerson? selected;
     for (final p in people) {
@@ -516,7 +553,10 @@ class _FumblePlaygroundDetailScreenState
                         _ShareWithFumbleButton(
                           onTap: generating
                               ? null
-                              : () => showAppToast(AppConstant.aiComingSoon),
+                              : () => _shareWithFumble(
+                                    adventure,
+                                    canShare ? ownUrl : null,
+                                  ),
                         ),
                       ],
                     ),

@@ -79,7 +79,40 @@ abstract final class VideoPlayerActions {
     );
   }
 
-  static Future<void> download({required String url}) async {
+  /// Downloads the clip, then opens the system share sheet.
+  static Future<void> share({
+    required BuildContext context,
+    required String url,
+    required String title,
+  }) {
+    final name = title.trim().isEmpty ? 'a video' : title.trim();
+    return _saveThenShare(
+      url: url,
+      text: 'I made $name on Fumble.',
+      subject: name,
+      sharePositionOrigin: _shareOrigin(context),
+    );
+  }
+
+  static Rect? _shareOrigin(BuildContext context) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  static Future<void> download({required String url}) {
+    return _saveThenShare(
+      url: url,
+      text: AppConstant.wait2DownloadShareText,
+    );
+  }
+
+  static Future<void> _saveThenShare({
+    required String url,
+    required String text,
+    String? subject,
+    Rect? sharePositionOrigin,
+  }) async {
     final trimmed = url.trim();
     if (trimmed.isEmpty) {
       showAppToast(AppConstant.wait2DownloadFailed, isError: true);
@@ -155,7 +188,9 @@ abstract final class VideoPlayerActions {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'video/mp4')],
-          text: AppConstant.wait2DownloadShareText,
+          text: text,
+          subject: subject,
+          sharePositionOrigin: sharePositionOrigin,
         ),
       );
     } catch (e) {

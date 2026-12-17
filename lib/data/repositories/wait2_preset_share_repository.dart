@@ -43,6 +43,7 @@ class Wait2PresetShareRepository {
     required String recipientName,
     required String connectionId,
     required String presetId,
+    required String outputVideoUrl,
   }) async {
     final preset = await _presets.getById(presetId);
     if (preset == null) {
@@ -52,6 +53,10 @@ class Wait2PresetShareRepository {
     final owner = senderUid.trim();
     if (owner.isEmpty || peer.isEmpty || owner == peer) {
       throw Wait2PresetShareException(AppConstant.somethingWrong);
+    }
+    final videoUrl = outputVideoUrl.trim();
+    if (!videoUrl.startsWith('https://')) {
+      throw Wait2PresetShareException(AppConstant.shareNeedGeneratedVideo);
     }
 
     // Must be an existing Fumble connection on the sender's list.
@@ -77,6 +82,7 @@ class Wait2PresetShareRepository {
       'senderName': senderName.trim(),
       'recipientName': recipientName.trim(),
       'presetTitle': preset.title,
+      'outputVideoUrl': videoUrl,
       'updatedAt': FieldValue.serverTimestamp(),
       if (!existing.exists) 'createdAt': FieldValue.serverTimestamp(),
     };

@@ -13,7 +13,6 @@ import 'package:fumble/utils/app_assets.dart';
 import 'package:fumble/utils/constant.dart';
 import 'package:fumble/utils/style.dart';
 import 'package:fumble/view/screens/connections_screen/components/ai_image_generating_overlay.dart';
-import 'package:fumble/view/screens/connections_screen/components/wait2_share_adventure_sheet.dart';
 import 'package:fumble/view/screens/my_fumble_screen/components/ai_coins_badge.dart';
 import 'package:fumble/view/screens/setting_screen/components/setting_actions.dart';
 import 'package:fumble/view/widgets/base/base_screen_widget.dart';
@@ -30,11 +29,14 @@ class Wait2PresetDetailArgs {
   const Wait2PresetDetailArgs({
     required this.presetId,
     this.sharedByName,
+    this.sharedVideoUrl,
   });
 
   final String presetId;
   /// When opened from an incoming share, optional sender label.
   final String? sharedByName;
+  /// Generated clip sent with the share. The recipient plays this.
+  final String? sharedVideoUrl;
 }
 
 class _ThreadComment {
@@ -57,10 +59,12 @@ class Wait2PresetDetailScreen extends ConsumerStatefulWidget {
     super.key,
     required this.presetId,
     this.sharedByName,
+    this.sharedVideoUrl,
   });
 
   final String presetId;
   final String? sharedByName;
+  final String? sharedVideoUrl;
 
   @override
   ConsumerState<Wait2PresetDetailScreen> createState() =>
@@ -80,11 +84,20 @@ class _Wait2PresetDetailScreenState
     super.dispose();
   }
 
-  Future<void> _shareWithFumble(Wait2Preset preset) async {
+  Future<void> _shareWithFumble(Wait2Preset preset, String? videoUrl) async {
     if (_isBusy) return;
+    final url = videoUrl?.trim() ?? '';
+    if (!url.startsWith('https://')) {
+      showAppToast(AppConstant.shareNeedGeneratedVideo, isError: true);
+      return;
+    }
     if (!await NetworkGuard.ensureOnline()) return;
     if (!mounted) return;
-    await showWait2ShareAdventureSheet(context: context, preset: preset);
+    await VideoPlayerActions.share(
+      context: context,
+      url: url,
+      title: preset.title,
+    );
   }
 
   bool get _isBusy {
@@ -232,9 +245,13 @@ class _Wait2PresetDetailScreenState
     final remoteGenerating = _isRemoteGenerating(creations);
     final generating = _generating || remoteGenerating;
     final streamedUrl = _latestPresetVideoUrl(creations);
-    final generatedUrl = (_generatedVideoUrl ?? streamedUrl)?.trim();
-    final hasGenerated =
-        generatedUrl != null && generatedUrl.isNotEmpty;
+    final ownUrl = (_generatedVideoUrl ?? streamedUrl)?.trim();
+    final sharedUrl = widget.sharedVideoUrl?.trim();
+    final generatedUrl = (ownUrl != null && ownUrl.isNotEmpty)
+        ? ownUrl
+        : (sharedUrl != null && sharedUrl.isNotEmpty ? sharedUrl : null);
+    final hasGenerated = generatedUrl != null && generatedUrl.isNotEmpty;
+    final canShare = ownUrl != null && ownUrl.startsWith('https://');
 
     if (presetAsync.isLoading && preset == null) {
       return BaseScreenWidget(
@@ -458,7 +475,10 @@ class _Wait2PresetDetailScreenState
                       _ShareWithFumbleButton(
                         onTap: generating
                             ? null
-                            : () => _shareWithFumble(preset),
+                            : () => _shareWithFumble(
+                                  preset,
+                                  canShare ? ownUrl : null,
+                                ),
                       ),
                     ],
                   ),

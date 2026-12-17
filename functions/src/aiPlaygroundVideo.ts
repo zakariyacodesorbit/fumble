@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { falKey } from "./aiImageMemory";
 import { VIDEO_GENERATION_TOKEN_COST } from "./aiVideoMemory";
 import { resolvePlaygroundPreset } from "./presetResolve";
+import { enqueueVideoJob, KLING_V4_IMAGE_TO_VIDEO_MODEL_ID, klingStillToVideoInput } from "./falQueue";
 
 const db = admin.firestore();
 const bucket = () => admin.storage().bucket();
@@ -23,19 +24,12 @@ const bucket = () => admin.storage().bucket();
 const FAL_IMAGE_MODEL_ID = "google/nano-banana-2.1/edit";
 const FAL_IMAGE_ENDPOINT = `https://fal.run/${FAL_IMAGE_MODEL_ID}`;
 
-const FAL_VIDEO_MODEL_ID = "kling/v4/reference-to-video";
-const FAL_IMAGE_TO_VIDEO_MODEL_ID = "kling/v4/image-to-video";
-const VIDEO_DURATION_SECONDS = 8;
-const VIDEO_ASPECT_RATIO = "9:16";
+const FAL_VIDEO_MODEL_ID = KLING_V4_IMAGE_TO_VIDEO_MODEL_ID;
+const FAL_IMAGE_TO_VIDEO_MODEL_ID = FAL_VIDEO_MODEL_ID;
 const FAL_VIDEO_PROMPT_MAX_CHARS = 8000;
 
-const MSG_VIDEO_UNAVAILABLE =
-  "We couldn't create this video right now. Please try again in a moment.";
-const MSG_VIDEO_CONTENT =
-  "This video was blocked by a content checker. Try a different adventure or photo.";
 const MSG_VIDEO_PROVIDER_CREDIT =
   "AI video generation is temporarily unavailable. Please try again later.";
-const MSG_VIDEO_FAILED_RETRY = "Video generation failed. Please try again.";
 const MSG_VIDEO_FAILED_REFUNDED =
   "Video generation failed. Tokens were refunded.";
 const MSG_IMAGE_FAILED =
@@ -59,10 +53,6 @@ function isHttpUrl(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const v = value.trim();
   return v.startsWith("https://") || v.startsWith("http://");
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function assertConnectionAccess(
@@ -208,6 +198,17 @@ async function callFalPersonalizedImage(params: {
     ) {
       throw new HttpsError("failed-precondition", MSG_VIDEO_PROVIDER_CREDIT);
     }
+    if (
+      lower.includes("content_policy") ||
+      lower.includes("content checker") ||
+      lower.includes("model_moderated") ||
+      lower.includes("sensitive content")
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "This image was blocked by a content checker. Try a different photo."
+      );
+    }
     throw new HttpsError("internal", MSG_IMAGE_FAILED);
   }
 
@@ -220,153 +221,6 @@ async function callFalPersonalizedImage(params: {
     throw new HttpsError("internal", "Image generation returned no image.");
   }
   return { imageUrl, seed: json.seed };
-}
-
-function mapFalVideoHttpError(status: number, body: string): HttpsError {
-  const lower = body.toLowerCase();
-  if (
-    status === 401 ||
-    status === 403 ||
-    lower.includes("exhausted balance") ||
-    lower.includes("user is locked")
-  ) {
-    return new HttpsError("failed-precondition", MSG_VIDEO_PROVIDER_CREDIT);
-  }
-  if (
-    lower.includes("content_policy") ||
-    lower.includes("content checker") ||
-    lower.includes("model_moderated")
-  ) {
-    return new HttpsError("failed-precondition", MSG_VIDEO_CONTENT);
-  }
-  if (
-    status === 422 ||
-    lower.includes("safety") ||
-    lower.includes("moderation") ||
-    lower.includes("rejected")
-  ) {
-    return new HttpsError("failed-precondition", MSG_VIDEO_UNAVAILABLE);
-  }
-  return new HttpsError("internal", MSG_VIDEO_FAILED_RETRY);
-}
-
-async function callFalVideoGenerate(params: {
-  apiKey: string;
-  prompt: string;
-  startImageUrl: string;
-  modelId: string;
-  ownerVoiceId?: string | null;
-}): Promise<{ videoUrl: string; requestId?: string }> {
-  const voiceId = (params.ownerVoiceId ?? "").trim();
-  const queueBase = `https://queue.fal.run/${params.modelId}`;
-  const body: Record<string, unknown> = {
-    prompt: params.prompt,
-    start_image_url: params.startImageUrl,
-    duration: VIDEO_DURATION_SECONDS,
-    resolution: "1080p",
-  };
-  if (params.modelId === FAL_VIDEO_MODEL_ID) {
-    body.aspect_ratio = VIDEO_ASPECT_RATIO;
-    if (voiceId) body.voice_ids = [voiceId];
-  }
-
-  const submitRes = await fetch(queueBase, {
-    method: "POST",
-    headers: {
-      Authorization: `Key ${params.apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!submitRes.ok) {
-    const errBody = await submitRes.text().catch(() => "");
-    console.error(
-      "Fal Playground video submit error",
-      submitRes.status,
-      errBody.slice(0, 800)
-    );
-    throw mapFalVideoHttpError(submitRes.status, errBody);
-  }
-
-  const submitted = (await submitRes.json()) as {
-    request_id?: string;
-    status_url?: string;
-    response_url?: string;
-  };
-  const requestId = String(submitted.request_id ?? "").trim();
-  if (!requestId) {
-    throw new HttpsError("internal", "Video provider returned no request id.");
-  }
-  console.info("Fal Playground video submitted", {
-    modelId: params.modelId,
-    requestId,
-  });
-
-  const statusUrl =
-    String(submitted.status_url ?? "").trim() ||
-    `${queueBase}/requests/${requestId}/status`;
-  const resultUrl =
-    String(submitted.response_url ?? "").trim() ||
-    `${queueBase}/requests/${requestId}`;
-
-  const deadline = Date.now() + 6 * 60 * 1000;
-  let delayMs = 2500;
-  let completed = false;
-  while (Date.now() < deadline) {
-    await sleep(delayMs);
-    delayMs = Math.min(delayMs + 500, 8000);
-
-    const statusRes = await fetch(`${statusUrl}?logs=0`, {
-      method: "GET",
-      headers: { Authorization: `Key ${params.apiKey}` },
-    });
-    if (!statusRes.ok) continue;
-    const statusJson = (await statusRes.json()) as { status?: string };
-    const status = String(statusJson.status ?? "").toUpperCase();
-    if (status === "COMPLETED") {
-      completed = true;
-      break;
-    }
-    if (status === "FAILED" || status === "CANCELLED" || status === "ERROR") {
-      throw new HttpsError("internal", MSG_VIDEO_UNAVAILABLE);
-    }
-  }
-
-  if (!completed) {
-    console.error("Fal Playground video timed out", params.modelId, requestId);
-    throw new HttpsError(
-      "deadline-exceeded",
-      "Video generation is taking longer than expected. Please try again."
-    );
-  }
-
-  const resultRes = await fetch(resultUrl, {
-    method: "GET",
-    headers: { Authorization: `Key ${params.apiKey}` },
-  });
-  if (!resultRes.ok) {
-    const errBody = await resultRes.text().catch(() => "");
-    console.error(
-      "Fal Playground video result error",
-      resultRes.status,
-      errBody.slice(0, 500)
-    );
-    throw mapFalVideoHttpError(resultRes.status, errBody);
-  }
-
-  const resultJson = (await resultRes.json()) as {
-    video?: { url?: string };
-    data?: { video?: { url?: string } };
-  };
-  const videoUrl =
-    resultJson.video?.url?.trim() ||
-    resultJson.data?.video?.url?.trim() ||
-    "";
-  if (!videoUrl) {
-    throw new HttpsError("internal", "Video generation returned no video.");
-  }
-  return { videoUrl, requestId };
 }
 
 async function copyRemoteImageToStorage(params: {
@@ -392,39 +246,6 @@ async function copyRemoteImageToStorage(params: {
     metadata: {
       firebaseStorageDownloadTokens: token,
       purpose: "playgroundPersonalizedImage",
-    },
-  });
-  const encoded = encodeURIComponent(params.storagePath);
-  return {
-    downloadUrl:
-      `https://firebasestorage.googleapis.com/v0/b/${bucket().name}/o/` +
-      `${encoded}?alt=media&token=${token}`,
-  };
-}
-
-async function copyRemoteVideoToStorage(params: {
-  sourceUrl: string;
-  storagePath: string;
-}): Promise<{ downloadUrl: string }> {
-  const res = await fetch(params.sourceUrl);
-  if (!res.ok) {
-    throw new HttpsError("internal", "Could not download generated video.");
-  }
-  const contentType = res.headers.get("content-type") || "video/mp4";
-  const buffer = Buffer.from(await res.arrayBuffer());
-  const file = bucket().file(params.storagePath);
-  await file.save(buffer, {
-    metadata: {
-      contentType,
-      metadata: { purpose: "playgroundAiVideo" },
-    },
-    resumable: false,
-  });
-  const token = randomUUID();
-  await file.setMetadata({
-    metadata: {
-      firebaseStorageDownloadTokens: token,
-      purpose: "playgroundAiVideo",
     },
   });
   const encoded = encodeURIComponent(params.storagePath);
@@ -472,8 +293,8 @@ export const generatePlaygroundAiVideo = onCall(
     invoker: "public",
     enforceAppCheck: false,
     secrets: [falKey],
-    timeoutSeconds: 540,
-    memory: "2GiB",
+    timeoutSeconds: 240,
+    memory: "1GiB",
   },
   async (request) => {
     const uid = requireAuth(request);
@@ -505,6 +326,15 @@ export const generatePlaygroundAiVideo = onCall(
         "failed-precondition",
         "Add a profile photo before generating a Playground adventure."
       );
+    }
+
+    const retryCreationId = String(request.data?.retryCreationId ?? "").trim();
+    if (retryCreationId) {
+      return retryPlaygroundVideo({
+        uid,
+        peerUid,
+        creationId: retryCreationId,
+      });
     }
 
     const creationId = randomUUID();
@@ -620,41 +450,28 @@ export const generatePlaygroundAiVideo = onCall(
         { merge: true }
       );
 
-      // ── Stage 2: animate personalized still ─────────────────────────
+      // ── Stage 2: queue the personalized still. Do not wait for the clip.
       const modelId = FAL_IMAGE_TO_VIDEO_MODEL_ID;
-      const fal = await callFalVideoGenerate({
-        apiKey,
-        prompt: videoPrompt,
-        startImageUrl: storedImage.downloadUrl,
-        modelId,
-        ownerVoiceId: null,
-      });
-
       const storagePath = `users/${uid}/playground/${creationId}/output.mp4`;
-      const storedVideo = await copyRemoteVideoToStorage({
-        sourceUrl: fal.videoUrl,
+      await enqueueVideoJob({
+        apiKey,
+        modelId,
+        input: klingStillToVideoInput(videoPrompt, storedImage.downloadUrl),
+        kind: "playground",
+        ownerUid: uid,
+        peerUid,
+        generationId: creationId,
+        generationPath: creationRef.path,
+        tokenCost: VIDEO_GENERATION_TOKEN_COST,
         storagePath,
+        stillImageUrl: storedImage.downloadUrl,
       });
-
-      await creationRef.set(
-        {
-          status: "succeeded" satisfies GenerationStatus,
-          stage: "completed",
-          outputVideoUrl: storedVideo.downloadUrl,
-          storagePath,
-          modelId,
-          falRequestId: fal.requestId ?? null,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          completedAt: admin.firestore.FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
 
       return {
         creationId,
-        status: "succeeded",
+        status: "running",
         outputImageUrl: storedImage.downloadUrl,
-        outputVideoUrl: storedVideo.downloadUrl,
+        outputVideoUrl: null,
         storagePath,
         adventureId: adventure.id,
         peerUid,
@@ -675,3 +492,148 @@ export const generatePlaygroundAiVideo = onCall(
     }
   }
 );
+
+/** Resubmit the saved playground still. Does not run image personalization again. */
+async function retryPlaygroundVideo(params: {
+  uid: string;
+  peerUid: string;
+  creationId: string;
+}): Promise<Record<string, unknown>> {
+  const creationRef = db
+    .collection("users")
+    .doc(params.uid)
+    .collection("playgroundCreations")
+    .doc(params.creationId);
+  const snap = await creationRef.get();
+  if (!snap.exists) {
+    throw new HttpsError("not-found", "That video was not found.");
+  }
+  const data = snap.data()!;
+  if (data.ownerUid !== params.uid) {
+    throw new HttpsError("permission-denied", "Not your video.");
+  }
+  if (String(data.peerUid ?? "") !== params.peerUid) {
+    throw new HttpsError("failed-precondition", "Retry needs the same Fumble.");
+  }
+  const still = String(data.outputImageUrl ?? "").trim();
+  const prompt = String(data.videoPrompt ?? "").trim();
+  if (!isHttpUrl(still) || !prompt) {
+    throw new HttpsError(
+      "failed-precondition",
+      "The saved still is missing. Generate again."
+    );
+  }
+  if (data.status === "succeeded" && isHttpUrl(data.outputVideoUrl)) {
+    return {
+      creationId: params.creationId,
+      status: "succeeded",
+      outputImageUrl: still,
+      outputVideoUrl: data.outputVideoUrl,
+      storagePath: data.storagePath ?? null,
+      tokenCost: VIDEO_GENERATION_TOKEN_COST,
+      modelId: data.modelId ?? FAL_IMAGE_TO_VIDEO_MODEL_ID,
+    };
+  }
+  if (data.status === "running" || data.status === "pending") {
+    throw new HttpsError(
+      "failed-precondition",
+      "This video is already being created."
+    );
+  }
+  await chargeAgainIfRefunded({
+    uid: params.uid,
+    creationRef,
+    refunded: data.refunded === true || data.status === "refunded",
+  });
+  const storagePath = `users/${params.uid}/playground/${params.creationId}/output.mp4`;
+  try {
+    await enqueueVideoJob({
+      apiKey: falKey.value(),
+      modelId: FAL_IMAGE_TO_VIDEO_MODEL_ID,
+      input: klingStillToVideoInput(prompt, still),
+      kind: "playground",
+      ownerUid: params.uid,
+      peerUid: params.peerUid,
+      generationId: params.creationId,
+      generationPath: creationRef.path,
+      tokenCost: VIDEO_GENERATION_TOKEN_COST,
+      storagePath,
+      stillImageUrl: still,
+    });
+  } catch (error) {
+    await refundTokens({
+      uid: params.uid,
+      amount: VIDEO_GENERATION_TOKEN_COST,
+      creationRef,
+      reason: "generation_failed",
+    });
+    throw error;
+  }
+  return {
+    creationId: params.creationId,
+    status: "running",
+    outputImageUrl: still,
+    outputVideoUrl: null,
+    storagePath,
+    tokenCost: VIDEO_GENERATION_TOKEN_COST,
+    modelId: FAL_IMAGE_TO_VIDEO_MODEL_ID,
+  };
+}
+
+async function chargeAgainIfRefunded(params: {
+  uid: string;
+  creationRef: FirebaseFirestore.DocumentReference;
+  refunded: boolean;
+}): Promise<void> {
+  if (!params.refunded) {
+    await params.creationRef.set(
+      {
+        status: "running",
+        errorMessage: null,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return;
+  }
+  await db.runTransaction(async (tx) => {
+    const userRef = db.collection("users").doc(params.uid);
+    const userSnap = await tx.get(userRef);
+    const genSnap = await tx.get(params.creationRef);
+    const gen = genSnap.data() ?? {};
+    const alreadyCharged = gen.refunded !== true && gen.status !== "refunded";
+    if (alreadyCharged) {
+      tx.set(
+        params.creationRef,
+        {
+          status: "running",
+          errorMessage: null,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      return;
+    }
+    const coins = Number(userSnap.data()?.aiCoins ?? 0);
+    if (!Number.isFinite(coins) || coins < VIDEO_GENERATION_TOKEN_COST) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Not enough AI coins for video generation. balance=${Number.isFinite(coins) ? coins : 0} cost=${VIDEO_GENERATION_TOKEN_COST}`
+      );
+    }
+    tx.update(userRef, {
+      aiCoins: coins - VIDEO_GENERATION_TOKEN_COST,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    tx.set(
+      params.creationRef,
+      {
+        status: "running",
+        refunded: false,
+        errorMessage: null,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  });
+}

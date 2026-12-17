@@ -34,33 +34,25 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getAiVideoGenerationStatus = exports.generateAiVideoMemory = exports.VIDEO_GENERATION_TOKEN_COST = void 0;
+exports.lockSucceededVideoGeneration = lockSucceededVideoGeneration;
 const admin = __importStar(require("firebase-admin"));
 const https_1 = require("firebase-functions/v2/https");
 const crypto_1 = require("crypto");
 const aiImageMemory_1 = require("./aiImageMemory");
 const aiPromptValidation_1 = require("./aiPromptValidation");
+const falQueue_1 = require("./falQueue");
 const db = admin.firestore();
-const bucket = () => admin.storage().bucket();
 /** Backend-controlled cost (never trust the client). Video is more expensive. */
 exports.VIDEO_GENERATION_TOKEN_COST = 20;
 /**
- * Animate the locked still.
- * Reference-to-video can attach the cloned voice, but must not resubmit the
- * raw profile photos — Kling flags that as a face swap (model_moderated).
- * If that request is still blocked, fall back to image-to-video of the still.
+ * Animate the locked still with Kling image-to-video.
+ * Seedance 2.5's output checker rejected the finished clip.
  */
-const FAL_MODEL_ID = "kling/v4/reference-to-video";
-const FAL_IMAGE_TO_VIDEO_MODEL_ID = "kling/v4/image-to-video";
-/** Portrait clip — matches Base44 Full Fumble AI Video Memory (9:16). */
-const VIDEO_DURATION_SECONDS = 8;
-const VIDEO_ASPECT_RATIO = "9:16";
-/** Kling 4.0 allows much longer prompts; keep a practical cap. */
+const FAL_MODEL_ID = falQueue_1.KLING_V4_IMAGE_TO_VIDEO_MODEL_ID;
+const FAL_IMAGE_TO_VIDEO_MODEL_ID = FAL_MODEL_ID;
+/** Practical prompt cap for the video model. */
 const FAL_VIDEO_PROMPT_MAX_CHARS = 8000;
 /** User-facing copy — never surface provider jargon. */
-const MSG_VIDEO_UNAVAILABLE = "We couldn't create this video right now. Please try again in a moment.";
-const MSG_VIDEO_CONTENT = "This video was blocked by a content checker. Try a different memory or photo.";
-const MSG_VIDEO_PROVIDER_CREDIT = "AI video generation is temporarily unavailable. Please try again later.";
-const MSG_VIDEO_FAILED_RETRY = "Video generation failed. Please try again.";
 const MSG_VIDEO_FAILED_REFUNDED = "Video generation failed. Tokens were refunded.";
 function requireAuth(request) {
     if (!request.auth?.uid) {
@@ -73,33 +65,6 @@ function isHttpUrl(value) {
         return false;
     const v = value.trim();
     return v.startsWith("https://") || v.startsWith("http://");
-}
-function sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-}
-function mapFalVideoHttpError(status, body) {
-    const lower = body.toLowerCase();
-    if (status === 401 ||
-        status === 403 ||
-        lower.includes("exhausted balance") ||
-        lower.includes("user is locked")) {
-        return new https_1.HttpsError("failed-precondition", MSG_VIDEO_PROVIDER_CREDIT);
-    }
-    if (lower.includes("content_policy") ||
-        lower.includes("content checker") ||
-        lower.includes("model_moderated")) {
-        return new https_1.HttpsError("failed-precondition", MSG_VIDEO_CONTENT);
-    }
-    // Other 422 / schema failures — keep copy general for users.
-    if (status === 422 ||
-        lower.includes("string_too_long") ||
-        lower.includes("at most 2500") ||
-        lower.includes("safety") ||
-        lower.includes("moderation") ||
-        lower.includes("rejected")) {
-        return new https_1.HttpsError("failed-precondition", MSG_VIDEO_UNAVAILABLE);
-    }
-    return new https_1.HttpsError("internal", MSG_VIDEO_FAILED_RETRY);
 }
 function formatEncounterMeta(data) {
     const parts = [];
@@ -175,126 +140,6 @@ async function assertConnectionAccess(uid, peerUid) {
         throw new https_1.HttpsError("permission-denied", "You do not have access to this encounter.");
     }
     return snap.data();
-}
-async function callFalVideoGenerate(params) {
-    const voiceId = (params.ownerVoiceId ?? "").trim();
-    const queueBase = `https://queue.fal.run/${params.modelId}`;
-    const body = {
-        prompt: params.prompt,
-        start_image_url: params.startImageUrl,
-        duration: VIDEO_DURATION_SECONDS,
-        resolution: "1080p",
-    };
-    // image-to-video follows the still and has no voice or aspect fields.
-    if (params.modelId === FAL_MODEL_ID) {
-        body.aspect_ratio = VIDEO_ASPECT_RATIO;
-        if (voiceId)
-            body.voice_ids = [voiceId];
-    }
-    const submitRes = await fetch(queueBase, {
-        method: "POST",
-        headers: {
-            Authorization: `Key ${params.apiKey}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-    });
-    if (!submitRes.ok) {
-        const errBody = await submitRes.text().catch(() => "");
-        console.error("Fal.ai video submit error", submitRes.status, errBody.slice(0, 800));
-        throw mapFalVideoHttpError(submitRes.status, errBody);
-    }
-    const submitted = (await submitRes.json());
-    const requestId = String(submitted.request_id ?? "").trim();
-    if (!requestId) {
-        throw new https_1.HttpsError("internal", "Video provider returned no request id.");
-    }
-    console.info("Fal.ai video submitted", {
-        modelId: params.modelId,
-        requestId,
-    });
-    const statusUrl = String(submitted.status_url ?? "").trim() ||
-        `${queueBase}/requests/${requestId}/status`;
-    const resultUrl = String(submitted.response_url ?? "").trim() ||
-        `${queueBase}/requests/${requestId}`;
-    // Stay inside the 540s function limit so a slow job can still refund.
-    const deadline = Date.now() + 7 * 60 * 1000;
-    let delayMs = 2500;
-    let completed = false;
-    while (Date.now() < deadline) {
-        await sleep(delayMs);
-        delayMs = Math.min(delayMs + 500, 8000);
-        const statusRes = await fetch(`${statusUrl}?logs=0`, {
-            method: "GET",
-            headers: { Authorization: `Key ${params.apiKey}` },
-        });
-        if (!statusRes.ok) {
-            const body = await statusRes.text().catch(() => "");
-            console.error("Fal.ai video status error", statusRes.status, body.slice(0, 500));
-            continue;
-        }
-        const statusJson = (await statusRes.json());
-        const status = String(statusJson.status ?? "").toUpperCase();
-        if (status === "COMPLETED") {
-            completed = true;
-            break;
-        }
-        if (status === "FAILED" || status === "CANCELLED" || status === "ERROR") {
-            console.error("Fal.ai video failed", statusJson);
-            throw new https_1.HttpsError("internal", MSG_VIDEO_UNAVAILABLE);
-        }
-    }
-    if (!completed) {
-        console.error("Fal.ai video timed out", params.modelId, requestId);
-        throw new https_1.HttpsError("deadline-exceeded", "Video generation is taking longer than expected. Please try again.");
-    }
-    const resultRes = await fetch(resultUrl, {
-        method: "GET",
-        headers: { Authorization: `Key ${params.apiKey}` },
-    });
-    if (!resultRes.ok) {
-        const body = await resultRes.text().catch(() => "");
-        console.error("Fal.ai video result error", resultRes.status, body.slice(0, 500));
-        throw mapFalVideoHttpError(resultRes.status, body);
-    }
-    const resultJson = (await resultRes.json());
-    const videoUrl = resultJson.video?.url?.trim() ||
-        resultJson.data?.video?.url?.trim() ||
-        "";
-    if (!videoUrl) {
-        console.error("Fal.ai video missing url", JSON.stringify(resultJson).slice(0, 500));
-        throw new https_1.HttpsError("internal", "Video generation returned no video.");
-    }
-    return { videoUrl, requestId };
-}
-async function copyRemoteVideoToStorage(params) {
-    const res = await fetch(params.sourceUrl);
-    if (!res.ok) {
-        throw new https_1.HttpsError("internal", "Could not download generated video.");
-    }
-    const contentType = res.headers.get("content-type") || "video/mp4";
-    const buffer = Buffer.from(await res.arrayBuffer());
-    const file = bucket().file(params.storagePath);
-    await file.save(buffer, {
-        metadata: {
-            contentType,
-            metadata: {
-                purpose: "aiVideoMemory",
-            },
-        },
-        resumable: false,
-    });
-    const token = (0, crypto_1.randomUUID)();
-    await file.setMetadata({
-        metadata: {
-            firebaseStorageDownloadTokens: token,
-            purpose: "aiVideoMemory",
-        },
-    });
-    const encoded = encodeURIComponent(params.storagePath);
-    const downloadUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket().name}/o/` +
-        `${encoded}?alt=media&token=${token}`;
-    return { downloadUrl, contentType };
 }
 async function refundTokens(params) {
     await db.runTransaction(async (tx) => {
@@ -381,8 +226,8 @@ exports.generateAiVideoMemory = (0, https_1.onCall)({
     enforceAppCheck: false,
     secrets: [aiImageMemory_1.falKey],
     // Kling queue jobs commonly take several minutes.
-    timeoutSeconds: 540,
-    memory: "2GiB",
+    timeoutSeconds: 120,
+    memory: "1GiB",
 }, async (request) => {
     const uid = requireAuth(request);
     const peerUid = String(request.data?.peerUid ?? "").trim();
@@ -484,39 +329,28 @@ exports.generateAiVideoMemory = (0, https_1.onCall)({
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
         const modelId = FAL_IMAGE_TO_VIDEO_MODEL_ID;
-        const fal = await callFalVideoGenerate({
-            apiKey,
-            prompt,
-            startImageUrl: lockedImageUrl,
-            modelId,
-            ownerVoiceId: null,
-        });
         const storagePath = `users/${uid}/connections/${peerUid}/aiVideos/${generationId}.mp4`;
-        const stored = await copyRemoteVideoToStorage({
-            sourceUrl: fal.videoUrl,
-            storagePath,
-        });
-        await generationRef.set({
-            status: "succeeded",
+        // Queue returns immediately. The webhook stores the file and locks it.
+        // The locked still is reused; this does not generate a new image.
+        await (0, falQueue_1.enqueueVideoJob)({
+            apiKey,
             modelId,
-            videoUrl: stored.downloadUrl,
-            storagePath,
-            falRequestId: fal.requestId ?? null,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-            completedAt: admin.firestore.FieldValue.serverTimestamp(),
-        }, { merge: true });
-        // Auto-lock onto both connection docs (same UX as image Generate).
-        const locked = await lockSucceededVideoGeneration({
-            uid,
+            input: (0, falQueue_1.klingStillToVideoInput)(prompt, lockedImageUrl),
+            kind: "meeting",
+            ownerUid: uid,
             peerUid,
             generationId,
+            generationPath: generationRef.path,
+            tokenCost: exports.VIDEO_GENERATION_TOKEN_COST,
+            storagePath,
+            stillImageUrl: lockedImageUrl,
         });
         return {
             generationId,
-            status: "succeeded",
-            videoUrl: locked.videoUrl,
-            storagePath: locked.storagePath,
-            locked: true,
+            status: "running",
+            videoUrl: null,
+            storagePath,
+            locked: false,
             tokenCost: exports.VIDEO_GENERATION_TOKEN_COST,
             modelId,
         };

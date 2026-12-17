@@ -556,6 +556,8 @@ abstract final class AppConstant {
     'Finalizing your video…',
   ];
   static const String shareWithAFumble = 'SHARE WITH A FUMBLE';
+  static const String shareNeedGeneratedVideo =
+      'Generate a video first, then you can share it with a Fumble.';
   static const String shareYourAdventure = 'SHARE YOUR ADVENTURE';
   static const String pickAFumble = 'PICK A FUMBLE';
   static const String selectedLabel = 'SELECTED';
@@ -569,11 +571,10 @@ abstract final class AppConstant {
     required String presetTitle,
     required String recipientName,
   }) =>
-      'I shared $presetTitle with you on Fumble. '
-      'Open Connections → Wait 2 Fumble → Shared with you to watch it.';
+      'I shared $presetTitle with you on Fumble. Open the app to watch it.';
   static const String wait2SharedWithYou = 'SHARED WITH YOU';
   static const String wait2SharedWithYouHint =
-      'Presets your Fumbles sent you — open any to watch.';
+      'Creations your Fumbles sent you — open any to watch.';
   static const String wait2PresetUnavailable =
       'This preset is not available in your current app version. Please update Fumble to access it.';
   static const String wait2ShareNeedConnection =

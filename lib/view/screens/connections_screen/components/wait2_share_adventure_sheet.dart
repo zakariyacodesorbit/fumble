@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:fumble/core/theme/colors.dart';
 import 'package:fumble/data/models/connection.dart';
-import 'package:fumble/data/models/wait2_preset.dart';
 import 'package:fumble/data/repositories/wait2_preset_share_repository.dart';
 import 'package:fumble/services/network/network_guard.dart';
 import 'package:fumble/state/providers/app_providers.dart';
@@ -16,22 +15,30 @@ import 'package:fumble/view/widgets/extention/string_extension.dart';
 import 'package:fumble/view/widgets/feedback/custom_snackbar.dart';
 import 'package:fumble/view/widgets/layout/profile_avatar.dart';
 
-/// Opens the Base44-style "SHARE YOUR ADVENTURE" connection picker for a preset.
-Future<void> showWait2ShareAdventureSheet({
+/// Opens the connection picker. [onShare] runs when the person taps share.
+Future<void> showShareWithFumbleSheet({
   required BuildContext context,
-  required Wait2Preset preset,
+  required String title,
+  required Future<void> Function(Connection connection) onShare,
 }) {
   return showDialog<void>(
     context: context,
     barrierColor: AppColors.background.withValues(alpha: 0.78),
-    builder: (dialogContext) => _Wait2ShareAdventureDialog(preset: preset),
+    builder: (dialogContext) => _Wait2ShareAdventureDialog(
+      title: title,
+      onShare: onShare,
+    ),
   );
 }
 
 class _Wait2ShareAdventureDialog extends ConsumerStatefulWidget {
-  const _Wait2ShareAdventureDialog({required this.preset});
+  const _Wait2ShareAdventureDialog({
+    required this.title,
+    required this.onShare,
+  });
 
-  final Wait2Preset preset;
+  final String title;
+  final Future<void> Function(Connection connection) onShare;
 
   @override
   ConsumerState<_Wait2ShareAdventureDialog> createState() =>
@@ -60,19 +67,10 @@ class _Wait2ShareAdventureDialogState
       _copiedForName = null;
     });
     try {
-      await ref.read(wait2PresetShareRepositoryProvider).sharePreset(
-            senderUid: uid,
-            senderName: me.name,
-            recipientUid: connection.peerUid,
-            recipientName: connection.name,
-            connectionId: connection.id.isNotEmpty
-                ? connection.id
-                : connection.peerUid,
-            presetId: widget.preset.id,
-          );
+      await widget.onShare(connection);
 
       final clipboardText = AppConstant.wait2ShareClipboardMessage(
-        presetTitle: widget.preset.title,
+        presetTitle: widget.title,
         recipientName: connection.name,
       );
       await Clipboard.setData(ClipboardData(text: clipboardText));
@@ -161,7 +159,7 @@ class _Wait2ShareAdventureDialogState
                   ],
                 ),
                 6.height,
-                AppConstant.wait2ShareAdventureHint(widget.preset.title).toText(
+                AppConstant.wait2ShareAdventureHint(widget.title).toText(
                   color: AppColors.textSecondary,
                   fontSize: 13,
                   fontWeight: AppStyle.w400,

@@ -38,7 +38,7 @@ dependencies:
   firebase_app_check: ^0.5.2
   firebase_storage: ^14.1.0
 
-  mobile_scanner: ^7.5.0
+  mobile_scanner: ^7.5.0  
   cached_network_image: ^4.0.7
   share_plus: ^13.3.1
   image_picker: ^1.2.4

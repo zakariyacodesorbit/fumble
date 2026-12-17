@@ -41,6 +41,13 @@ service cloud.firestore {
         || exists(/databases/$(database)/documents/users/$(uidB)/blocks/$(uidA));
     }
 
+    function isHttpsMediaUrl(value) {
+      return value is string
+        && value.size() >= 12
+        && value.size() <= 2048
+        && value.matches('https://.+');
+    }
+
     function profilePhoneClaimOk() {
       let phone = request.resource.data.keys().hasAny(['phone'])
           && request.resource.data.phone is string
@@ -379,7 +386,8 @@ service cloud.firestore {
       );
     }
 
-    // Wait 2 local-preset shares — metadata only (no media URLs).
+    // Wait 2 preset shares. The generated clip URL is included so the
+    // recipient can play the sender's video.
     match /wait2PresetShares/{shareId} {
       allow read: if isSignedIn()
         && (
@@ -396,6 +404,7 @@ service cloud.firestore {
         && request.resource.data.presetId.size() <= 64
         && request.resource.data.connectionId is string
         && request.resource.data.status == 'shared'
+        && isHttpsMediaUrl(request.resource.data.outputVideoUrl)
         && exists(
           /databases/$(database)/documents/users/$(request.auth.uid)/connections/$(request.resource.data.recipientUid)
         )
@@ -411,6 +420,52 @@ service cloud.firestore {
         && request.resource.data.recipientUid == resource.data.recipientUid
         && request.resource.data.presetId == resource.data.presetId
         && request.resource.data.status == 'shared'
+        && isHttpsMediaUrl(request.resource.data.outputVideoUrl)
+        && !isBlockedEitherWay(
+          request.auth.uid,
+          resource.data.recipientUid
+        );
+
+      allow delete: if isSignedIn()
+        && (
+          resource.data.senderUid == request.auth.uid
+          || resource.data.recipientUid == request.auth.uid
+        );
+    }
+
+    // Playground adventure shares, including the generated clip URL.
+    match /playgroundPresetShares/{shareId} {
+      allow read: if isSignedIn()
+        && (
+          resource.data.senderUid == request.auth.uid
+          || resource.data.recipientUid == request.auth.uid
+        );
+
+      allow create: if isSignedIn()
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.recipientUid is string
+        && request.resource.data.recipientUid != request.auth.uid
+        && request.resource.data.adventureId is string
+        && request.resource.data.adventureId.size() > 0
+        && request.resource.data.adventureId.size() <= 64
+        && request.resource.data.connectionId is string
+        && request.resource.data.status == 'shared'
+        && isHttpsMediaUrl(request.resource.data.outputVideoUrl)
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)/connections/$(request.resource.data.recipientUid)
+        )
+        && !isBlockedEitherWay(
+          request.auth.uid,
+          request.resource.data.recipientUid
+        );
+
+      allow update: if isSignedIn()
+        && resource.data.senderUid == request.auth.uid
+        && request.resource.data.senderUid == resource.data.senderUid
+        && request.resource.data.recipientUid == resource.data.recipientUid
+        && request.resource.data.adventureId == resource.data.adventureId
+        && request.resource.data.status == 'shared'
+        && isHttpsMediaUrl(request.resource.data.outputVideoUrl)
         && !isBlockedEitherWay(
           request.auth.uid,
           resource.data.recipientUid

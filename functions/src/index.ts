@@ -29,6 +29,7 @@ export { generatePlaygroundAiVideo } from "./aiPlaygroundVideo";
 export { seedCatalogPresets } from "./seedCatalogPresets";
 export { cloneVoiceTemplate } from "./aiVoiceClone";
 export { validateFumbleMemory } from "./validateFumbleMemory";
+export { falVideoWebhook } from "./falVideoWebhook";
 export { validateWait2Story } from "./validateWait2Story";
 export { claimProfilePhone } from "./claimProfilePhone";
 

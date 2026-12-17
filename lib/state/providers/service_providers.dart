@@ -13,10 +13,12 @@ import '../../data/models/user_profile.dart';
 import '../../data/models/user_block.dart';
 import '../../data/models/playground_adventure.dart';
 import '../../data/models/playground_creation.dart';
+import '../../data/models/playground_preset_share.dart';
 import '../../data/models/wait2_creation.dart';
 import '../../data/models/wait2_preset.dart';
 import '../../data/repositories/connection_repository.dart';
 import '../../data/repositories/playground_preset_repository.dart';
+import '../../data/repositories/playground_preset_share_repository.dart';
 import '../../data/repositories/wait2_preset_repository.dart';
 import '../../state/controllers/paginated_presets_controller.dart';
 import '../../data/repositories/fumble_code_repository.dart';
@@ -232,6 +234,23 @@ final wait2IncomingPresetSharesProvider =
     return Stream.value(const <Wait2PresetShare>[]);
   }
   return ref.watch(wait2PresetShareRepositoryProvider).watchIncoming(uid);
+});
+
+final playgroundPresetShareRepositoryProvider =
+    Provider<PlaygroundPresetShareRepository>((ref) {
+  return PlaygroundPresetShareRepository(
+    presets: ref.watch(playgroundPresetRepositoryProvider),
+  );
+});
+
+/// Playground clips shared **to** the signed-in user.
+final playgroundIncomingSharesProvider =
+    StreamProvider.autoDispose<List<PlaygroundPresetShare>>((ref) {
+  final uid = ref.watch(authServiceProvider).currentUser?.uid;
+  if (uid == null) {
+    return Stream.value(const <PlaygroundPresetShare>[]);
+  }
+  return ref.watch(playgroundPresetShareRepositoryProvider).watchIncoming(uid);
 });
 
 final voiceMemoryServiceProvider = Provider<VoiceMemoryService>((ref) {

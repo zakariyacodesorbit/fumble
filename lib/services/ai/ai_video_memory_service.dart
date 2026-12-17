@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
+import 'package:fumble/services/ai/video_generation_watch.dart';
 import 'package:fumble/utils/constant.dart';
 
 /// Client for AI Video Memory Cloud Functions.
@@ -20,23 +25,76 @@ class AiVideoMemoryService {
     try {
       final callable = _functions.httpsCallable(
         'generateAiVideoMemory',
-        options: HttpsCallableOptions(timeout: const Duration(minutes: 9)),
+        options: HttpsCallableOptions(timeout: const Duration(minutes: 2)),
       );
       final result = await callable.call(<String, dynamic>{
         'peerUid': peerUid,
       });
       final data = Map<String, dynamic>.from(result.data as Map);
-      debugPrint('[AiVideoMemory] generate success data=$data');
-      return AiVideoGenerationResult.fromMap(data);
+      final parsed = AiVideoGenerationResult.fromMap(data);
+      if (parsed.status != 'running' && parsed.status != 'pending') {
+        return parsed;
+      }
+      return await _awaitGeneration(
+        peerUid: peerUid,
+        generationId: parsed.generationId,
+        fallback: parsed,
+      );
     } on FirebaseFunctionsException catch (e) {
       debugPrint(
         '[AiVideoMemory] generate FirebaseFunctionsException '
         'code=${e.code} message=${e.message} details=${e.details}',
       );
       throw AiVideoMemoryException(_mapError(e));
+    } on AiVideoMemoryException {
+      rethrow;
     } catch (e, st) {
       debugPrint('AiVideoMemoryService.generate failed: $e\n$st');
       throw AiVideoMemoryException(AppConstant.aiVideoFailedGeneric);
+    }
+  }
+
+  Future<AiVideoGenerationResult> _awaitGeneration({
+    required String peerUid,
+    required String generationId,
+    required AiVideoGenerationResult fallback,
+  }) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || generationId.isEmpty) {
+      throw AiVideoMemoryException(AppConstant.pleaseSignInAgain);
+    }
+    final doc = FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('connections')
+        .doc(peerUid)
+        .collection('aiVideoGenerations')
+        .doc(generationId);
+    try {
+      final data = await VideoGenerationWatch.untilTerminal(doc);
+      final status = (data['status'] as String?)?.trim() ?? '';
+      if (status != 'succeeded') {
+        final message = (data['errorMessage'] as String?)?.trim() ?? '';
+        throw AiVideoMemoryException(
+          message.isNotEmpty ? message : AppConstant.aiVideoFailedGeneric,
+        );
+      }
+      final url = (data['videoUrl'] as String?)?.trim() ?? '';
+      return AiVideoGenerationResult(
+        generationId: generationId,
+        status: 'succeeded',
+        videoUrl: url.isEmpty ? null : url,
+        storagePath: data['storagePath'] as String?,
+        tokenCost: (data['tokenCost'] as num?)?.toInt() ?? fallback.tokenCost,
+        modelId: data['modelId'] as String? ?? fallback.modelId,
+        locked: data['locked'] == true,
+      );
+    } on AiVideoMemoryException {
+      rethrow;
+    } on TimeoutException {
+      throw AiVideoMemoryException(
+        'Video generation is taking longer than expected. Please try again.',
+      );
     }
   }
 

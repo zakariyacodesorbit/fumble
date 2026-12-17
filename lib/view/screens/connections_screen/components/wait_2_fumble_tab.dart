@@ -385,6 +385,7 @@ class _Wait2FumbleTabState extends ConsumerState<Wait2FumbleTab> {
                 arguments: Wait2PresetDetailArgs(
                   presetId: presetId,
                   sharedByName: share.senderName,
+                  sharedVideoUrl: share.outputVideoUrl,
                 ),
               );
             },

@@ -77,7 +77,15 @@ abstract final class AppRoutes {
       final adventureId = args is FumblePlaygroundDetailArgs
           ? args.adventureId
           : (args is String ? args : '');
-      return FumblePlaygroundDetailScreen(adventureId: adventureId);
+      return FumblePlaygroundDetailScreen(
+        adventureId: adventureId,
+        sharedByName: args is FumblePlaygroundDetailArgs
+            ? args.sharedByName
+            : null,
+        sharedVideoUrl: args is FumblePlaygroundDetailArgs
+            ? args.sharedVideoUrl
+            : null,
+      );
     },
     wait2PresetDetail: (context) {
       final args = ModalRoute.of(context)?.settings.arguments;
@@ -85,6 +93,7 @@ abstract final class AppRoutes {
         return Wait2PresetDetailScreen(
           presetId: args.presetId,
           sharedByName: args.sharedByName,
+          sharedVideoUrl: args.sharedVideoUrl,
         );
       }
       final presetId = args is String ? args : '';

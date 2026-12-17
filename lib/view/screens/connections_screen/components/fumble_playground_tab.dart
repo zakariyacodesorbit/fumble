@@ -6,6 +6,7 @@ import 'package:fumble/core/navigation/app_routes.dart';
 import 'package:fumble/core/navigation/router_navigator.dart';
 import 'package:fumble/core/theme/colors.dart';
 import 'package:fumble/data/models/playground_adventure.dart';
+import 'package:fumble/data/models/playground_preset_share.dart';
 import 'package:fumble/services/network/connection_manager.dart';
 import 'package:fumble/services/network/network_guard.dart';
 import 'package:fumble/state/controllers/paginated_presets_controller.dart';
@@ -88,6 +89,7 @@ class FumblePlaygroundTab extends ConsumerWidget {
                       fontStyle: FontStyle.italic,
                       letterSpacing: 0.8,
                     ),
+                    const _PlaygroundSharedWithYou(),
                   ],
                 ),
               ),
@@ -222,6 +224,141 @@ class _PresetListFooter extends StatelessWidget {
       );
     }
     return SizedBox(height: 24.h);
+  }
+}
+
+class _PlaygroundSharedWithYou extends ConsumerWidget {
+  const _PlaygroundSharedWithYou();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shares =
+        ref.watch(playgroundIncomingSharesProvider).valueOrNull ??
+        const <PlaygroundPresetShare>[];
+    if (shares.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.primary.withValues(alpha: 0.28)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AppConstant.wait2SharedWithYou.toText(
+              color: AppColors.primary,
+              fontSize: 12,
+              fontWeight: AppStyle.w700,
+              letterSpacing: 1.4,
+            ),
+            6.height,
+            AppConstant.wait2SharedWithYouHint.toText(
+              color: AppColors.textSecondary,
+              fontSize: 13,
+              fontWeight: AppStyle.w400,
+              lineHeight: 1.35,
+            ),
+            12.height,
+            for (var i = 0; i < shares.length; i++) ...[
+              if (i > 0) 8.height,
+              _PlaygroundSharedTile(share: shares[i]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlaygroundSharedTile extends ConsumerWidget {
+  const _PlaygroundSharedTile({required this.share});
+
+  final PlaygroundPresetShare share;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final adventure =
+        ref.watch(playgroundPresetByIdProvider(share.adventureId)).valueOrNull;
+    final title = adventure?.title ??
+        (share.adventureTitle?.trim().isNotEmpty == true
+            ? share.adventureTitle!
+            : share.adventureId);
+    final imageUrl = adventure?.displayImageUrl;
+    final sender = share.senderName?.trim() ?? '';
+
+    return Material(
+      color: AppColors.background.withValues(alpha: 0.35),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: () {
+          push(
+            AppRoutes.fumblePlaygroundDetail,
+            arguments: FumblePlaygroundDetailArgs(
+              adventureId: share.adventureId,
+              sharedByName: share.senderName,
+              sharedVideoUrl: share.outputVideoUrl,
+            ),
+          );
+        },
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 56,
+                  height: 72,
+                  child: (imageUrl == null || imageUrl.isEmpty)
+                      ? const ColoredBox(color: AppColors.surfaceElevated)
+                      : CachedNetworkImage(
+                          imageUrl: imageUrl,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, _, _) =>
+                              const ColoredBox(color: AppColors.surfaceElevated),
+                        ),
+                ),
+              ),
+              12.width,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    title.toText(
+                      color: AppColors.textPrimary,
+                      fontSize: 14,
+                      fontWeight: AppStyle.w700,
+                      maxLine: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (sender.isNotEmpty) ...[
+                      4.height,
+                      '${AppConstant.wait2SharedBy} $sender'.toText(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: AppStyle.w400,
+                        maxLine: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textTertiary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
