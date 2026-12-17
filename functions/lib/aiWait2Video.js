@@ -391,62 +391,129 @@ exports.generateWait2AiVideo = (0, https_1.onCall)({
 const FAL_PRESET_IMAGE_MODEL_ID = "google/nano-banana-2.1/edit";
 const FAL_PRESET_IMAGE_ENDPOINT = `https://fal.run/${FAL_PRESET_IMAGE_MODEL_ID}`;
 /**
- * Stage 1 prompt: Image 1 = original preset scene, Image 2 = profile identity.
+ * Stage 1 prompt: Image 2 is identity. The preset story is the scene to create.
  */
 function buildWait2PresetImagePrompt(input) {
-    const name = input.fumblerName.trim() || "the Fumbler";
+    const name = input.fumblerName.trim() || "the person";
     const title = input.title.trim() || "this adventure";
+    const story = input.note.trim();
     const place = input.place.trim();
-    const note = input.note.trim();
-    const subtitle = input.subtitle.trim();
     return [
-        "Create a photorealistic personalized version of the original Wait 2 preset image.",
-        "Image 1 is the ORIGINAL PRESET SCENE — environment, clothing, pose, background, lighting, camera composition, and styling. Preserve it.",
-        `Image 2 is the ONLY identity reference for ${name}. Replace the original human subject's face/identity in Image 1 with ${name}.`,
-        `Preserve ${name}'s recognizable facial identity exactly: face shape, eyes, eyebrows, nose, lips, skin tone and texture, age appearance, hairline, hairstyle, hair color, facial hair if present, glasses, and distinctive features.`,
-        "Do not beautify, redesign, age, de-age, or reinterpret the face. Do not blend with another identity.",
-        "Integrate the face naturally into the preset scene — match lighting, shadows, perspective, skin texture, and color. Do not paste a flat face overlay.",
-        "Preserve the original clothing, body pose, positioning, environment, background, objects, surroundings, camera angle, and cinematic look.",
-        "Show exactly ONE human subject. Do not invent additional people.",
-        "Do not change the scene into a different location or story.",
+        "Create one photorealistic vertical 9:16 still for a Wait 2 preset.",
+        "Image 2 is the only identity reference. The face in the result must clearly be the person in Image 2.",
+        `Preserve that recognizable face exactly: face shape, eyes, eyebrows, nose, lips, skin tone and texture, age appearance, hairline, hairstyle, hair color, facial hair if present, and glasses if present.`,
+        "Do not beautify, redesign, age, de-age, or blend the face with anyone else.",
+        "Image 1 is a loose style reference only. The written story below decides the place, action, clothing, and camera. Do not keep a conflicting story from Image 1.",
         `Preset: ${title}.`,
-        place ? `Location context: ${place}.` : "",
-        note ? `Action context: ${note}` : "",
-        subtitle ? `Mood: ${subtitle}.` : "",
-        "Use scene context only to reinforce the preset; it must not override Image 1's composition.",
-        "Output a vertical 9:16 portrait still suitable as a video start frame. No text, logos, or watermarks.",
+        place ? `Place: ${place}.` : "",
+        story ? `Story to depict: ${story}` : "",
+        "Show the face clearly. No text, logos, or watermarks.",
+        `Do not refer to ${name} with gendered pronouns.`,
     ]
         .filter(Boolean)
         .join(" ");
 }
 /**
- * Stage 2 prompt: animate the personalized still (start frame) into 8s video.
+ * Seedance 2.5 prompt. The preset story is the motion. 5 seconds, face stays visible.
  */
-function buildWait2PresetVideoPrompt(input) {
-    const name = input.fumblerName.trim() || "the Fumbler";
+function buildWait2PresetSeedancePrompt(input) {
     const title = input.title.trim() || "this adventure";
-    const place = input.place.trim() || "the original location";
-    const note = input.note.trim() || "the original action";
-    const subtitle = input.subtitle.trim() || "the original mood";
-    const spoken = (input.spokenLine ?? "").trim();
-    const audioRule = spoken
-        ? `Audio: @Element1 speaks using @Voice1, saying exactly: "${spoken}". Keep ambient sound under the dialogue. Lip-sync the speaker.`
-        : "Natural motion and ambient audio. Do not invent unrelated events.";
-    const prompt = [
-        "Generate one 8-second photorealistic vertical 9:16 video that continues the personalized start image as the first frame.",
-        `The start image already shows ${name} inside the Wait 2 preset "${title}". Keep that identity locked for the entire clip.`,
-        "Animate the scene naturally so it looks like the personalized preset image has come to life.",
-        "Preserve the scene, environment, clothing, styling, and visual atmosphere from the start image.",
-        `Action should fit the preset: Setting: ${place}. Action: ${note} Mood: ${subtitle}.`,
-        "Use believable body movement, facial expressions, and environmental motion appropriate to the preset. Do not invent a different story, location, or sequence.",
-        "Maintain realistic anatomy, stable facial features during motion, and consistent proportions. Avoid identity drift, distorted hands, flickering, or artificial motion.",
-        audioRule,
-        "No text overlays, logos, captions, or watermarks. No added people or unrelated activities.",
-        "PRIORITY: identity continuity with the start image → preserve preset scene → natural motion → cinematic quality.",
-    ].join(" ");
-    return prompt.length <= FAL_VIDEO_PROMPT_MAX_CHARS
-        ? prompt
-        : prompt.slice(0, FAL_VIDEO_PROMPT_MAX_CHARS);
+    const story = input.note.trim();
+    return [
+        "Animate the start image into a 5-second photorealistic video.",
+        "The person in the start image is the reference person. Keep that face visible and recognizable for the whole clip.",
+        "Do not use gendered pronouns.",
+        `Preset: ${title}.`,
+        story ? `Story to perform: ${story}` : "",
+        "Photorealistic. Cinematic. No on-screen text, logos, or watermarks.",
+    ]
+        .filter(Boolean)
+        .join(" ");
+}
+/**
+ * Wait 2 preset videos — Seedance 2.5 image-to-video, 5 seconds, 720p.
+ * The personalized still is the start frame. Audio comes from the story.
+ */
+const FAL_SEEDANCE_MODEL_ID = "bytedance/seedance-2.5/image-to-video";
+const FAL_SEEDANCE_QUEUE_BASE = `https://queue.fal.run/${FAL_SEEDANCE_MODEL_ID}`;
+async function callFalSeedancePresetVideo(params) {
+    const submitRes = await fetch(FAL_SEEDANCE_QUEUE_BASE, {
+        method: "POST",
+        headers: {
+            Authorization: `Key ${params.apiKey}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            prompt: params.prompt,
+            image_url: params.imageUrl,
+            duration: "5",
+            resolution: "720p",
+            generate_audio: true,
+        }),
+    });
+    if (!submitRes.ok) {
+        const errBody = await submitRes.text().catch(() => "");
+        console.error("Fal Wait2 Seedance submit error", submitRes.status, errBody.slice(0, 800));
+        const lower = errBody.toLowerCase();
+        if (submitRes.status === 401 ||
+            submitRes.status === 403 ||
+            lower.includes("exhausted balance") ||
+            lower.includes("user is locked")) {
+            throw new https_1.HttpsError("failed-precondition", "AI video generation is temporarily unavailable. Our video provider has no credit left — please try again later.");
+        }
+        throw new https_1.HttpsError("internal", "Video generation failed. Please try again.");
+    }
+    const submitted = (await submitRes.json());
+    const requestId = String(submitted.request_id ?? "").trim();
+    if (!requestId) {
+        throw new https_1.HttpsError("internal", "Video provider returned no request id.");
+    }
+    const statusUrl = String(submitted.status_url ?? "").trim() ||
+        `${FAL_SEEDANCE_QUEUE_BASE}/requests/${requestId}/status`;
+    const resultUrl = String(submitted.response_url ?? "").trim() ||
+        `${FAL_SEEDANCE_QUEUE_BASE}/requests/${requestId}`;
+    const deadline = Date.now() + 8 * 60 * 1000;
+    let delayMs = 2500;
+    let completed = false;
+    while (Date.now() < deadline) {
+        await sleep(delayMs);
+        delayMs = Math.min(delayMs + 500, 8000);
+        const statusRes = await fetch(`${statusUrl}?logs=0`, {
+            method: "GET",
+            headers: { Authorization: `Key ${params.apiKey}` },
+        });
+        if (!statusRes.ok)
+            continue;
+        const statusJson = (await statusRes.json());
+        const status = String(statusJson.status ?? "").toUpperCase();
+        if (status === "COMPLETED") {
+            completed = true;
+            break;
+        }
+        if (status === "FAILED" || status === "CANCELLED" || status === "ERROR") {
+            throw new https_1.HttpsError("internal", "Video generation failed. Please try again.");
+        }
+    }
+    if (!completed) {
+        throw new https_1.HttpsError("deadline-exceeded", "Video generation took too long. Please try again.");
+    }
+    const resultRes = await fetch(resultUrl, {
+        method: "GET",
+        headers: { Authorization: `Key ${params.apiKey}` },
+    });
+    if (!resultRes.ok) {
+        const errBody = await resultRes.text().catch(() => "");
+        console.error("Fal Wait2 Seedance result error", resultRes.status, errBody.slice(0, 500));
+        throw new https_1.HttpsError("internal", "Video generation failed. Please try again.");
+    }
+    const resultJson = (await resultRes.json());
+    const videoUrl = resultJson.video?.url?.trim() ||
+        resultJson.data?.video?.url?.trim() ||
+        "";
+    if (!videoUrl) {
+        throw new https_1.HttpsError("internal", "Video generation returned no video.");
+    }
+    return { videoUrl, requestId };
 }
 async function callFalPresetPersonalizedImage(params) {
     const response = await fetch(FAL_PRESET_IMAGE_ENDPOINT, {
@@ -787,7 +854,7 @@ exports.generateWait2PresetAiVideo = (0, https_1.onCall)({
             stage: source.kind === "video" ? "edit_video" : "personalize_image",
             tokenCost: aiVideoMemory_1.VIDEO_GENERATION_TOKEN_COST,
             imageModelId: source.kind === "image" ? FAL_PRESET_IMAGE_MODEL_ID : null,
-            modelId: source.kind === "video" ? FAL_PRESET_EDIT_MODEL_ID : FAL_MODEL_ID,
+            modelId: FAL_SEEDANCE_MODEL_ID,
             refunded: false,
             createdAt: admin.firestore.FieldValue.serverTimestamp(),
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -851,25 +918,17 @@ exports.generateWait2PresetAiVideo = (0, https_1.onCall)({
             throw new https_1.HttpsError("internal", "Video generation failed. Tokens were refunded.");
         }
     }
-    // ── Image presets: personalize still → animate ──────────────────────
+    // ── Image presets: personalize still → Seedance 2.5, 5s, 720p ─────
     try {
-        const ownerVoiceId = await (0, voiceDialogue_1.ensureOwnerKlingVoiceId)({ uid, apiKey });
-        const spokenLine = ownerVoiceId
-            ? (0, voiceDialogue_1.buildSpokenDialogueLine)(note || place || title)
-            : null;
-        const videoPrompt = buildWait2PresetVideoPrompt({
+        const videoPrompt = buildWait2PresetSeedancePrompt({
             title,
-            subtitle,
-            place,
             note,
-            fumblerName,
-            spokenLine,
         });
         await creationRef.set({
             status: "running",
             stage: "personalize_image",
-            ownerVoiceBound: Boolean(ownerVoiceId),
-            spokenLine: spokenLine || null,
+            ownerVoiceBound: false,
+            spokenLine: null,
             videoPrompt,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
@@ -892,14 +951,11 @@ exports.generateWait2PresetAiVideo = (0, https_1.onCall)({
             falImageSeed: personalized.seed ?? null,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
-        // ── Stage 2: animate personalized still ─────────────────────────
-        // Start frame = Stage 1 image; element = profile for identity/voice.
-        const fal = await callFalVideoGenerate({
+        // ── Stage 2: Seedance 2.5, 5 seconds, 720p ───────────────────────
+        const fal = await callFalSeedancePresetVideo({
             apiKey,
             prompt: videoPrompt,
-            startImageUrl: storedImage.downloadUrl,
-            elementImageUrls: [ownerPhoto],
-            ownerVoiceId,
+            imageUrl: storedImage.downloadUrl,
         });
         const storagePath = `users/${uid}/wait2/${creationId}/output.mp4`;
         const storedVideo = await copyRemoteVideoToStorage({
@@ -924,7 +980,7 @@ exports.generateWait2PresetAiVideo = (0, https_1.onCall)({
             presetId,
             tokenCost: aiVideoMemory_1.VIDEO_GENERATION_TOKEN_COST,
             imageModelId: FAL_PRESET_IMAGE_MODEL_ID,
-            modelId: FAL_MODEL_ID,
+            modelId: FAL_SEEDANCE_MODEL_ID,
         };
     }
     catch (error) {

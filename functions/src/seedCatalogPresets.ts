@@ -63,7 +63,15 @@ async function seedCollection(params: {
 
     // Re-runs must not undo Console edits (order, active flag, copy).
     if (existing.exists && hasImage && hasVideo && !params.force) {
-      results.push({ id: seed.id, status: "unchanged" });
+      await ref.set(
+        {
+          ...seed.metadata,
+          sortOrder: seed.sortOrder,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      results.push({ id: seed.id, status: "updated" });
       continue;
     }
 
@@ -647,12 +655,28 @@ export const seedCatalogPresets = isEmulator
           seeds: wait2Seeds,
           force,
         });
+        await db.collection("wait2_presets").doc("lone-cowboy").set(
+          {
+            isActive: false,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
         const playground = await seedCollection({
           collection: "playground_presets",
           purpose: "playgroundPresetCatalog",
           seeds: playgroundSeeds,
           force,
         });
+        for (const retiredId of ["emotional_movie", "disco_fever", "big_wave"]) {
+          await db.collection("playground_presets").doc(retiredId).set(
+            {
+              isActive: false,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
         res.status(200).json({ ok: true, wait2, playground });
       } catch (error) {
         console.error("seedCatalogPresets failed", error);

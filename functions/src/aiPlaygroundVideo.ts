@@ -107,22 +107,20 @@ function buildPlaygroundImagePrompt(input: {
   const note = input.note.trim();
 
   return [
-    "Create one photorealistic personalized version of the original Playground preset image featuring exactly two people.",
-    "Image 1 is the ORIGINAL PRESET SCENE — environment, composition, clothing styles, poses, lighting, camera angle, props, and atmosphere. Preserve it as the visual foundation.",
+    "Create one photorealistic vertical 9:16 still of the two reference people together in the written story.",
+    "Image 1 is a loose style reference only. The written story below is the scene to create. Do not keep a conflicting story from Image 1.",
     `Image 2 is the ONLY identity reference for ${personA} (User A). Never borrow facial features from Image 3 for ${personA}.`,
     `Image 3 is the ONLY identity reference for ${personB} (User B). Never borrow facial features from Image 2 for ${personB}.`,
-    `Replace the people in Image 1 with ${personA} and ${personB}. Both must be clearly visible and equally recognizable.`,
-    "If Image 1 already shows two people: assign the leftmost / primary subject to User A (Image 2) and the other subject to User B (Image 3).",
-    "If Image 1 shows only one person: integrate both users naturally into the same scene while preserving the preset concept, composition, and environment.",
-    "Do not swap identities. Do not duplicate either person. Do not invent additional people. Do not blend or merge faces.",
+    `Place ${personA} and ${personB} in the story. Both faces must be clearly visible and equally recognizable.`,
+    "Do not swap identities. Do not duplicate either person. Do not blend or merge faces.",
+    "Other figures the story requires may appear, but those faces must not copy either reference person.",
     "CRITICAL identity lock for BOTH people — preserve from each reference: face shape, facial proportions, eyes, eyebrows, nose, lips, ears, skin tone, age appearance, hairline, hairstyle, hair color, and facial hair EXACTLY.",
     "Integrate faces naturally into the preset scene — match lighting, shadows, perspective, and skin texture. Do not paste flat face overlays.",
-    "Preserve the original environment, background, props, clothing vibe of the scene, camera angle, and cinematic look. Do not invent a different location or story.",
+    "Preserve the recognizable faces of both people. Integrate both naturally into the written story.",
     `Adventure: ${title}.`,
-    place ? `Setting: ${place}.` : "",
-    note ? `Action / mood: ${note}` : "",
-    "Use adventure context only to reinforce the preset; it must not override Image 1's composition.",
-    "Output a vertical 9:16 portrait still suitable as a video start frame. No text, logos, or watermarks.",
+    place ? `Place: ${place}.` : "",
+    note ? `Story to depict: ${note}` : "",
+    "Both faces stay clearly visible. Output a vertical 9:16 still. No text, logos, or watermarks.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -151,17 +149,17 @@ function buildPlaygroundVideoPrompt(input: {
     : "Natural motion and ambient audio. Do not invent unrelated dialogue or events.";
 
   const prompt = [
-    "Generate one 8-second photorealistic vertical 9:16 video that continues the personalized start image as the first frame.",
-    `The start image already shows ${personA} and ${personB} inside the Playground adventure "${title}". Keep both identities locked for the entire clip.`,
-    `@Element1 is exclusively ${personA}. @Element2 is exclusively ${personB}. Keep both faces consistent with their element refs and the start image. No identity swap, blend, morph, or drift.`,
-    "Animate the scene naturally so it looks like the personalized preset image has come to life.",
-    "Preserve the scene, environment, clothing, styling, and visual atmosphere from the start image.",
-    `Action should fit the adventure: Setting: ${place}. Action: ${note}`,
+    "Generate one 8-second photorealistic vertical 9:16 video.",
+    `The start image already shows ${personA} and ${personB}. Keep both faces recognizable for the whole clip.`,
+    `@Element1 is exclusively ${personA}. @Element2 is exclusively ${personB}. No identity swap, blend, morph, or drift.`,
+    `Adventure: ${title}.`,
+    `Perform this story: ${note}.`,
+    place ? `Place: ${place}.` : "",
     "Use believable body movement, facial expressions, and environmental motion appropriate to the preset. Do not invent a different story, location, or sequence.",
     "Maintain realistic anatomy, stable facial features during motion, and consistent proportions. Avoid identity drift, distorted hands, flickering, or artificial motion.",
     audioRule,
     "No text overlays, logos, captions, or watermarks. No added people or unrelated activities.",
-    "PRIORITY: dual identity continuity → preserve preset scene → natural motion → cinematic quality.",
+    "PRIORITY: dual identity continuity → perform the written story → natural motion → cinematic quality.",
   ].join(" ");
 
   return prompt.length <= FAL_VIDEO_PROMPT_MAX_CHARS
