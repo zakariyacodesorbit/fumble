@@ -38,6 +38,8 @@ class FumblePlaygroundDetailArgs {
   final String? sharedVideoUrl;
 }
 
+// Thread UI — uncomment with the real thread implementation.
+/*
 class _ThreadComment {
   const _ThreadComment({
     required this.name,
@@ -51,6 +53,7 @@ class _ThreadComment {
   final String body;
   final String? photoUrl;
 }
+*/
 
 /// Connected Fumble only — profiles shown when the user is connected.
 class _PickerPerson {
@@ -85,14 +88,14 @@ class FumblePlaygroundDetailScreen extends ConsumerStatefulWidget {
 class _FumblePlaygroundDetailScreenState
     extends ConsumerState<FumblePlaygroundDetailScreen> {
   String? _selectedPeerUid;
-  final _commentController = TextEditingController();
-  final _comments = <_ThreadComment>[];
+  // final _commentController = TextEditingController();
+  // final _comments = <_ThreadComment>[];
   var _generating = false;
   String? _generatedVideoUrl;
 
   @override
   void dispose() {
-    _commentController.dispose();
+    // _commentController.dispose();
     super.dispose();
   }
 
@@ -218,6 +221,7 @@ class _FumblePlaygroundDetailScreenState
     await VideoPlayerActions.download(url: url);
   }
 
+  /*
   void _postComment() {
     if (_isBusy) return;
     final text = _commentController.text.trim();
@@ -240,6 +244,7 @@ class _FumblePlaygroundDetailScreenState
       _commentController.clear();
     });
   }
+  */
 
   String? _latestAdventureVideoUrl(List<PlaygroundCreation> creations) {
     final key = widget.adventureId.trim().toLowerCase();
@@ -558,15 +563,16 @@ class _FumblePlaygroundDetailScreenState
                                     canShare ? ownUrl : null,
                                   ),
                         ),
+                        const SizedBox(height: 50),
                       ],
                     ),
-                    const SizedBox(height: 32),
-                    _ThreadCard(
-                      comments: _comments,
-                      controller: _commentController,
-                      onPost: _postComment,
-                    ),
-                    const SizedBox(height: 24),
+                    // const SizedBox(height: 32),
+                    // _ThreadCard(
+                    //   comments: _comments,
+                    //   controller: _commentController,
+                    //   onPost: _postComment,
+                    // ),
+                    // const SizedBox(height: 24),
                   ],
                 ),
               ],
@@ -884,6 +890,8 @@ class _ShareWithFumbleButton extends StatelessWidget {
   }
 }
 
+// Thread widgets — uncomment with the real thread implementation.
+/*
 class _ThreadCard extends StatelessWidget {
   const _ThreadCard({
     required this.comments,
@@ -1068,3 +1076,4 @@ class _ThreadCommentTile extends StatelessWidget {
     );
   }
 }
+*/

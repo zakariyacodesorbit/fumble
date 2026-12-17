@@ -21,7 +21,7 @@ import 'package:fumble/view/widgets/extention/string_extension.dart';
 import 'package:fumble/view/widgets/feedback/custom_snackbar.dart';
 import 'package:fumble/view/widgets/feedback/preset_grid_skeleton.dart';
 import 'package:fumble/view/widgets/layout/app_app_bar.dart';
-import 'package:fumble/view/widgets/layout/profile_avatar.dart';
+// import 'package:fumble/view/widgets/layout/profile_avatar.dart';
 import 'package:fumble/view/widgets/media/ai_test_video_player.dart';
 import 'package:fumble/view/widgets/media/video_player_actions.dart';
 
@@ -39,6 +39,8 @@ class Wait2PresetDetailArgs {
   final String? sharedVideoUrl;
 }
 
+// Thread UI — uncomment with the real thread implementation.
+/*
 class _ThreadComment {
   const _ThreadComment({
     required this.name,
@@ -52,6 +54,7 @@ class _ThreadComment {
   final String body;
   final String? photoUrl;
 }
+*/
 
 /// Wait 2 Fumble preset detail — Base44 `/wait/:id`.
 class Wait2PresetDetailScreen extends ConsumerStatefulWidget {
@@ -73,14 +76,14 @@ class Wait2PresetDetailScreen extends ConsumerStatefulWidget {
 
 class _Wait2PresetDetailScreenState
     extends ConsumerState<Wait2PresetDetailScreen> {
-  final _commentController = TextEditingController();
-  final _comments = <_ThreadComment>[];
+  // final _commentController = TextEditingController();
+  // final _comments = <_ThreadComment>[];
   var _generating = false;
   String? _generatedVideoUrl;
 
   @override
   void dispose() {
-    _commentController.dispose();
+    // _commentController.dispose();
     super.dispose();
   }
 
@@ -188,6 +191,7 @@ class _Wait2PresetDetailScreenState
     await VideoPlayerActions.download(url: url);
   }
 
+  /*
   void _postComment() {
     if (_isBusy) return;
     final text = _commentController.text.trim();
@@ -210,6 +214,7 @@ class _Wait2PresetDetailScreenState
       _commentController.clear();
     });
   }
+  */
 
   /// Latest AI video for this preset from creations stream (survives reopen).
   String? _latestPresetVideoUrl(List<Wait2Creation> creations) {
@@ -480,15 +485,16 @@ class _Wait2PresetDetailScreenState
                                   canShare ? ownUrl : null,
                                 ),
                       ),
+                      const SizedBox(height: 50),
                     ],
                   ),
-                  const SizedBox(height: 32),
-                  _ThreadCard(
-                    comments: _comments,
-                    controller: _commentController,
-                    onPost: _postComment,
-                  ),
-                  const SizedBox(height: 24),
+                  // const SizedBox(height: 32),
+                  // _ThreadCard(
+                  //   comments: _comments,
+                  //   controller: _commentController,
+                  //   onPost: _postComment,
+                  // ),
+                  // const SizedBox(height: 24),
                 ],
               ),
             ],
@@ -655,6 +661,8 @@ class _ShareWithFumbleButton extends StatelessWidget {
   }
 }
 
+// Thread widgets — uncomment with the real thread implementation.
+/*
 class _ThreadCard extends StatelessWidget {
   const _ThreadCard({
     required this.comments,
@@ -839,3 +847,4 @@ class _ThreadCommentTile extends StatelessWidget {
     );
   }
 }
+*/
