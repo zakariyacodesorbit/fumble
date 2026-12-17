@@ -3,10 +3,6 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { randomUUID } from "crypto";
 import { falKey } from "./aiImageMemory";
 import { assertMeaningfulAiPrompt } from "./aiPromptValidation";
-import {
-  buildSpokenDialogueLine,
-  ensureOwnerKlingVoiceId,
-} from "./voiceDialogue";
 
 const db = admin.firestore();
 const bucket = () => admin.storage().bucket();
@@ -15,12 +11,13 @@ const bucket = () => admin.storage().bucket();
 export const VIDEO_GENERATION_TOKEN_COST = 20;
 
 /**
- * Fal Kling 4.0 Reference-to-Video.
- * Profile-image elements + optional voice_ids (@Voice1) for creator speech.
- * (O3 Pro only binds voice_id on video elements — not usable with photos alone.)
+ * Animate the locked still.
+ * Reference-to-video can attach the cloned voice, but must not resubmit the
+ * raw profile photos — Kling flags that as a face swap (model_moderated).
+ * If that request is still blocked, fall back to image-to-video of the still.
  */
 const FAL_MODEL_ID = "kling/v4/reference-to-video";
-const FAL_QUEUE_BASE = `https://queue.fal.run/${FAL_MODEL_ID}`;
+const FAL_IMAGE_TO_VIDEO_MODEL_ID = "kling/v4/image-to-video";
 
 /** Portrait clip — matches Base44 Full Fumble AI Video Memory (9:16). */
 const VIDEO_DURATION_SECONDS = 8;
@@ -32,6 +29,8 @@ const FAL_VIDEO_PROMPT_MAX_CHARS = 8000;
 /** User-facing copy — never surface provider jargon. */
 const MSG_VIDEO_UNAVAILABLE =
   "We couldn't create this video right now. Please try again in a moment.";
+const MSG_VIDEO_CONTENT =
+  "This video was blocked by a content checker. Try a different memory or photo.";
 const MSG_VIDEO_PROVIDER_CREDIT =
   "AI video generation is temporarily unavailable. Please try again later.";
 const MSG_VIDEO_FAILED_RETRY =
@@ -73,12 +72,18 @@ function mapFalVideoHttpError(status: number, body: string): HttpsError {
   ) {
     return new HttpsError("failed-precondition", MSG_VIDEO_PROVIDER_CREDIT);
   }
-  // 422 / moderation / schema — keep copy general for users.
+  if (
+    lower.includes("content_policy") ||
+    lower.includes("content checker") ||
+    lower.includes("model_moderated")
+  ) {
+    return new HttpsError("failed-precondition", MSG_VIDEO_CONTENT);
+  }
+  // Other 422 / schema failures — keep copy general for users.
   if (
     status === 422 ||
     lower.includes("string_too_long") ||
     lower.includes("at most 2500") ||
-    lower.includes("content") ||
     lower.includes("safety") ||
     lower.includes("moderation") ||
     lower.includes("rejected")
@@ -86,14 +91,6 @@ function mapFalVideoHttpError(status: number, body: string): HttpsError {
     return new HttpsError("failed-precondition", MSG_VIDEO_UNAVAILABLE);
   }
   return new HttpsError("internal", MSG_VIDEO_FAILED_RETRY);
-}
-
-function isRetryableVideoReject(error: unknown): boolean {
-  return (
-    error instanceof HttpsError &&
-    error.code === "failed-precondition" &&
-    error.message === MSG_VIDEO_UNAVAILABLE
-  );
 }
 
 function formatEncounterMeta(data: FirebaseFirestore.DocumentData): string {
@@ -123,15 +120,15 @@ function formatEncounterMeta(data: FirebaseFirestore.DocumentData): string {
 /**
  * Kling 4.0 Reference-to-Video prompt (practical char cap with memory).
  *
- * @Element1 / @Element2 map to Fal `elements` (owner / peer) — order unchanged.
  * start_image_url is the locked AI image (first-frame continuity).
+ * Do not ask the video model to rebuild faces from separate profile photos.
  */
 function buildVideoPrompt(input: {
   memory: string;
   meta: string;
   ownerName: string;
   peerName: string;
-  /** When set, @Element1 speaks this line in the owner's cloned voice. */
+  /** When set, the owner speaks this line with @Voice1. */
   spokenLine?: string | null;
 }): string {
   const personA = input.ownerName.trim() || "Person A";
@@ -141,22 +138,21 @@ function buildVideoPrompt(input: {
   const hasDialogue = spoken.length > 0;
 
   const audioRule = hasDialogue
-    ? `Audio: @Element1 (${personA}) speaks using @Voice1, saying exactly: "${spoken}". Keep ambient sound under the dialogue. @Element2 does not speak. Lip-sync @Element1 to the line. No robotic/unintelligible voices or SFX spam.`
-    : "Audio: ambient + soft music under the scene; never invent dialogue/quotes/names. If speech is unreliable, use ambience. No robotic/unintelligible voices or SFX spam.";
+    ? `Audio: ${personA} speaks using @Voice1, saying exactly: "${spoken}". Keep ambient sound under the dialogue. ${personB} does not speak. Lip-sync ${personA} to the line.`
+    : "Audio: ambient sound and soft music. Do not invent dialogue.";
 
   const prefix = [
-    "Generate one 8s photorealistic 9:16 vertical portrait video that continues the locked AI Memory Image as the exact first frame — not a new scene.",
-    "Keep the entire shot in a tall phone frame (portrait), never landscape. Compose motion for upright vertical viewing.",
-    `@Element1 is exclusively ${personA}. @Element2 is exclusively ${personB}. Keep both faces consistent with their element refs and the start image for the whole clip. No identity swap, blend, morph, or drift.`,
-    "Preserve start-image location, environment, background, clothing, poses, lighting, camera, and composition. Do not change location, event, or suddenly reposition anyone.",
-    "Memory is the source of truth for action. Animate only what fits the memory and start frame — no forced generic handshake/hug/walk/pose. Abstract talk topics = body language only (no charts/text/props). Asides about things they skipped are background color, not the main action.",
-    "8s = one continuous moment from the start frame. Finish in-progress actions; do not restart finished ones (e.g. completed handshake → conversation). Gradual motion; no hard cuts, location jumps, or scene resets.",
-    "Natural motion: blink, breathe, eye contact, gestures, correct hands/anatomy; spontaneous, not choreographed. Interact with each other, not the camera, unless the memory says so. Subtle camera only; stable lighting/shadows; candid documentary feel.",
+    "Generate one 8 second photorealistic 9:16 vertical video that continues the start image as the exact first frame.",
+    "Keep the entire shot in a tall phone frame. Do not switch to landscape.",
+    `${personA} and ${personB} stay as they already appear in the start image for the whole clip. Do not change their faces, clothing, or who is who.`,
+    "Preserve the start image location, background, lighting, and composition. Do not change the location or suddenly reposition anyone.",
+    "The memory is the source of truth for action. Animate only what fits the memory and the start frame.",
+    "One continuous moment from the start frame. Natural motion: blink, breathe, gestures, and correct hands. Subtle camera only.",
     audioRule,
-    "Priority: identity → memory accuracy → natural motion → cinematic polish.",
+    "Priority: continuity with the start image, then memory accuracy, then natural motion.",
   ].join(" ");
 
-  const suffix = ` Final: @Element1 looks like ${personA}; @Element2 looks like ${personB}; video continues the start image in 9:16 portrait and tells the memory.`;
+  const suffix = ` Final: the video continues the start image in 9:16 portrait and tells the memory. ${personA} and ${personB} remain recognizable.`;
 
   const metaPart = meta ? ` Context: ${meta}.` : "";
   const fixedLen = prefix.length + metaPart.length + suffix.length;
@@ -203,39 +199,25 @@ async function callFalVideoGenerate(params: {
   apiKey: string;
   prompt: string;
   startImageUrl: string;
-  ownerPhotoUrl: string;
-  peerPhotoUrl: string;
-  /** Kling create-voice id → voice_ids[0] = @Voice1 (owner/creator). */
+  modelId: string;
+  /** Kling create-voice id → voice_ids[0] = @Voice1. Reference model only. */
   ownerVoiceId?: string | null;
 }): Promise<{ videoUrl: string; requestId?: string }> {
   const voiceId = (params.ownerVoiceId ?? "").trim();
-  const ownerElement: Record<string, unknown> = {
-    frontal_image_url: params.ownerPhotoUrl,
-    reference_image_urls: [params.ownerPhotoUrl],
-  };
-  if (voiceId) {
-    ownerElement.voice_id = voiceId;
-  }
-
+  const queueBase = `https://queue.fal.run/${params.modelId}`;
   const body: Record<string, unknown> = {
     prompt: params.prompt,
     start_image_url: params.startImageUrl,
-    elements: [
-      ownerElement,
-      {
-        frontal_image_url: params.peerPhotoUrl,
-        reference_image_urls: [params.peerPhotoUrl],
-      },
-    ],
     duration: VIDEO_DURATION_SECONDS,
-    aspect_ratio: VIDEO_ASPECT_RATIO,
     resolution: "1080p",
   };
-  if (voiceId) {
-    body.voice_ids = [voiceId];
+  // image-to-video follows the still and has no voice or aspect fields.
+  if (params.modelId === FAL_MODEL_ID) {
+    body.aspect_ratio = VIDEO_ASPECT_RATIO;
+    if (voiceId) body.voice_ids = [voiceId];
   }
 
-  const submitRes = await fetch(FAL_QUEUE_BASE, {
+  const submitRes = await fetch(queueBase, {
     method: "POST",
     headers: {
       Authorization: `Key ${params.apiKey}`,
@@ -263,17 +245,22 @@ async function callFalVideoGenerate(params: {
   if (!requestId) {
     throw new HttpsError("internal", "Video provider returned no request id.");
   }
+  console.info("Fal.ai video submitted", {
+    modelId: params.modelId,
+    requestId,
+  });
 
   const statusUrl =
     String(submitted.status_url ?? "").trim() ||
-    `${FAL_QUEUE_BASE}/requests/${requestId}/status`;
+    `${queueBase}/requests/${requestId}/status`;
   const resultUrl =
     String(submitted.response_url ?? "").trim() ||
-    `${FAL_QUEUE_BASE}/requests/${requestId}`;
+    `${queueBase}/requests/${requestId}`;
 
-  // Poll queue until COMPLETED / FAILED (video jobs are long-running).
-  const deadline = Date.now() + 8 * 60 * 1000;
+  // Stay inside the 540s function limit so a slow job can still refund.
+  const deadline = Date.now() + 7 * 60 * 1000;
   let delayMs = 2500;
+  let completed = false;
   while (Date.now() < deadline) {
     await sleep(delayMs);
     delayMs = Math.min(delayMs + 500, 8000);
@@ -292,11 +279,22 @@ async function callFalVideoGenerate(params: {
       error?: string;
     };
     const status = String(statusJson.status ?? "").toUpperCase();
-    if (status === "COMPLETED") break;
+    if (status === "COMPLETED") {
+      completed = true;
+      break;
+    }
     if (status === "FAILED" || status === "CANCELLED" || status === "ERROR") {
       console.error("Fal.ai video failed", statusJson);
       throw new HttpsError("internal", MSG_VIDEO_UNAVAILABLE);
     }
+  }
+
+  if (!completed) {
+    console.error("Fal.ai video timed out", params.modelId, requestId);
+    throw new HttpsError(
+      "deadline-exceeded",
+      "Video generation is taking longer than expected. Please try again."
+    );
   }
 
   const resultRes = await fetch(resultUrl, {
@@ -574,7 +572,7 @@ export const generateAiVideoMemory = onCall(
         encounterPath: `users/${uid}/connections/${peerUid}`,
         status: "pending" satisfies GenerationStatus,
         tokenCost: VIDEO_GENERATION_TOKEN_COST,
-        modelId: FAL_MODEL_ID,
+        modelId: FAL_IMAGE_TO_VIDEO_MODEL_ID,
         memorySnapshot: memory,
         encounterMeta: formatEncounterMeta(connection),
         lockedAiImageUrl: lockedImageUrl,
@@ -588,65 +586,36 @@ export const generateAiVideoMemory = onCall(
     });
 
     const apiKey = falKey.value();
-    const ownerVoiceId = await ensureOwnerKlingVoiceId({ uid, apiKey });
-    const spokenLine = ownerVoiceId
-      ? buildSpokenDialogueLine(memory)
-      : null;
-
+    // Image-to-video animates the locked still. Reference-to-video with the
+    // cloned voice was accepted by the queue, then ran until the function
+    // was killed, so the app only saw a failure.
     const prompt = buildVideoPrompt({
       memory,
       meta: formatEncounterMeta(connection),
       ownerName: String(owner.name ?? "Person A"),
       peerName: String(connection.name ?? "Person B"),
-      spokenLine,
+      spokenLine: null,
     });
 
     try {
       await generationRef.set(
         {
           status: "running" satisfies GenerationStatus,
-          ownerVoiceBound: Boolean(ownerVoiceId),
-          spokenLine: spokenLine || null,
+          ownerVoiceBound: false,
+          spokenLine: null,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         },
         { merge: true }
       );
 
-      // Prefer voice when enrolled; if the provider rejects the request,
-      // retry once without voice so the video can still succeed.
-      let fal: { videoUrl: string; requestId?: string };
-      try {
-        fal = await callFalVideoGenerate({
-          apiKey,
-          prompt,
-          startImageUrl: lockedImageUrl,
-          ownerPhotoUrl: ownerPhoto,
-          peerPhotoUrl: peerPhoto,
-          ownerVoiceId,
-        });
-      } catch (firstError) {
-        if (!ownerVoiceId || !isRetryableVideoReject(firstError)) {
-          throw firstError;
-        }
-        console.warn(
-          "generateAiVideoMemory: provider rejected with voice; retrying silent"
-        );
-        const silentPrompt = buildVideoPrompt({
-          memory,
-          meta: formatEncounterMeta(connection),
-          ownerName: String(owner.name ?? "Person A"),
-          peerName: String(connection.name ?? "Person B"),
-          spokenLine: null,
-        });
-        fal = await callFalVideoGenerate({
-          apiKey,
-          prompt: silentPrompt,
-          startImageUrl: lockedImageUrl,
-          ownerPhotoUrl: ownerPhoto,
-          peerPhotoUrl: peerPhoto,
-          ownerVoiceId: null,
-        });
-      }
+      const modelId = FAL_IMAGE_TO_VIDEO_MODEL_ID;
+      const fal = await callFalVideoGenerate({
+        apiKey,
+        prompt,
+        startImageUrl: lockedImageUrl,
+        modelId,
+        ownerVoiceId: null,
+      });
 
       const storagePath =
         `users/${uid}/connections/${peerUid}/aiVideos/${generationId}.mp4`;
@@ -658,6 +627,7 @@ export const generateAiVideoMemory = onCall(
       await generationRef.set(
         {
           status: "succeeded" satisfies GenerationStatus,
+          modelId,
           videoUrl: stored.downloadUrl,
           storagePath,
           falRequestId: fal.requestId ?? null,
@@ -681,7 +651,7 @@ export const generateAiVideoMemory = onCall(
         storagePath: locked.storagePath,
         locked: true,
         tokenCost: VIDEO_GENERATION_TOKEN_COST,
-        modelId: FAL_MODEL_ID,
+        modelId,
       };
     } catch (error) {
       console.error("generateAiVideoMemory failed", error);

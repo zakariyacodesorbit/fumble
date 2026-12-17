@@ -90,7 +90,7 @@ function buildWait2VideoPrompt(
   const spoken = (spokenLine ?? "").trim();
   const hasDialogue = spoken.length > 0;
   const audioRule = hasDialogue
-    ? `Audio: @Element1 speaks using @Voice1, saying exactly: "${spoken}". Keep ambient sound under the dialogue. Lip-sync the speaker. No robotic voices or SFX spam.`
+    ? `Audio: the person in the start image speaks using @Voice1, saying exactly: "${spoken}". Keep ambient sound under the dialogue. Lip-sync the speaker.`
     : "Natural motion and ambient audio. Do not invent unrelated events.";
   const prefix = [
     "Generate one 8s photorealistic 9:16 vertical portrait video that continues the start image as the first frame.",
@@ -134,11 +134,13 @@ async function callFalVideoGenerate(params: {
   const body: Record<string, unknown> = {
     prompt: params.prompt,
     start_image_url: params.startImageUrl,
-    elements,
     duration: VIDEO_DURATION_SECONDS,
     aspect_ratio: VIDEO_ASPECT_RATIO,
     resolution: "1080p",
   };
+  if (elements.length > 0) {
+    body.elements = elements;
+  }
   if (voiceId) {
     body.voice_ids = [voiceId];
   }
@@ -371,10 +373,9 @@ export const generateWait2AiVideo = onCall(
     });
 
     const startImageUrl = sourceMediaUrls[0];
-    const elementImageUrls = sourceMediaUrls.slice(1);
-    // Kling needs at least one element in some configs — duplicate start if alone.
-    const elements =
-      elementImageUrls.length > 0 ? elementImageUrls : [startImageUrl];
+    // Extra uploads can guide the scene. Never resend the start still as a
+    // face element — Kling flags that as a face swap.
+    const elements = sourceMediaUrls.slice(1);
 
     const apiKey = falKey.value();
     const ownerVoiceId = await ensureOwnerKlingVoiceId({ uid, apiKey });

@@ -39,7 +39,6 @@ const https_1 = require("firebase-functions/v2/https");
 const crypto_1 = require("crypto");
 const aiImageMemory_1 = require("./aiImageMemory");
 const aiVideoMemory_1 = require("./aiVideoMemory");
-const voiceDialogue_1 = require("./voiceDialogue");
 const presetResolve_1 = require("./presetResolve");
 const db = admin.firestore();
 const bucket = () => admin.storage().bucket();
@@ -48,8 +47,8 @@ const bucket = () => admin.storage().bucket();
  *
  * Stage 1: google/nano-banana-2.1/edit
  *   image_urls = [presetScene, ownerPhoto, peerPhoto]
- * Stage 2: kling/v4/reference-to-video
- *   start_image_url = personalized still; elements = [owner, peer]
+ * Stage 2: animate the personalized still.
+ *   Do not resubmit the profile photos as face elements.
  *
  * Single VIDEO_GENERATION_TOKEN_COST charge for the whole workflow.
  * Separate from Wait 2 Fumble preset generation.
@@ -57,11 +56,12 @@ const bucket = () => admin.storage().bucket();
 const FAL_IMAGE_MODEL_ID = "google/nano-banana-2.1/edit";
 const FAL_IMAGE_ENDPOINT = `https://fal.run/${FAL_IMAGE_MODEL_ID}`;
 const FAL_VIDEO_MODEL_ID = "kling/v4/reference-to-video";
-const FAL_VIDEO_QUEUE_BASE = `https://queue.fal.run/${FAL_VIDEO_MODEL_ID}`;
+const FAL_IMAGE_TO_VIDEO_MODEL_ID = "kling/v4/image-to-video";
 const VIDEO_DURATION_SECONDS = 8;
 const VIDEO_ASPECT_RATIO = "9:16";
 const FAL_VIDEO_PROMPT_MAX_CHARS = 8000;
 const MSG_VIDEO_UNAVAILABLE = "We couldn't create this video right now. Please try again in a moment.";
+const MSG_VIDEO_CONTENT = "This video was blocked by a content checker. Try a different adventure or photo.";
 const MSG_VIDEO_PROVIDER_CREDIT = "AI video generation is temporarily unavailable. Please try again later.";
 const MSG_VIDEO_FAILED_RETRY = "Video generation failed. Please try again.";
 const MSG_VIDEO_FAILED_REFUNDED = "Video generation failed. Tokens were refunded.";
@@ -136,12 +136,11 @@ function buildPlaygroundVideoPrompt(input) {
     const note = input.note.trim() || "the original action";
     const spoken = (input.spokenLine ?? "").trim();
     const audioRule = spoken
-        ? `Audio: @Element1 (${personA}) speaks using @Voice1, saying exactly: "${spoken}". Keep ambient sound under the dialogue. @Element2 does not speak. Lip-sync @Element1 to the line.`
+        ? `Audio: ${personA} speaks using @Voice1, saying exactly: "${spoken}". Keep ambient sound under the dialogue. ${personB} does not speak. Lip-sync ${personA} to the line.`
         : "Natural motion and ambient audio. Do not invent unrelated dialogue or events.";
     const prompt = [
-        "Generate one 8-second photorealistic vertical 9:16 video.",
-        `The start image already shows ${personA} and ${personB}. Keep both faces recognizable for the whole clip.`,
-        `@Element1 is exclusively ${personA}. @Element2 is exclusively ${personB}. No identity swap, blend, morph, or drift.`,
+        "Generate one 8-second photorealistic vertical 9:16 video that continues the start image as the first frame.",
+        `The start image already shows ${personA} and ${personB}. Keep both people recognizable for the whole clip. Do not change their faces or who is who.`,
         `Adventure: ${title}.`,
         `Perform this story: ${note}.`,
         place ? `Place: ${place}.` : "",
@@ -203,8 +202,12 @@ function mapFalVideoHttpError(status, body) {
         lower.includes("user is locked")) {
         return new https_1.HttpsError("failed-precondition", MSG_VIDEO_PROVIDER_CREDIT);
     }
+    if (lower.includes("content_policy") ||
+        lower.includes("content checker") ||
+        lower.includes("model_moderated")) {
+        return new https_1.HttpsError("failed-precondition", MSG_VIDEO_CONTENT);
+    }
     if (status === 422 ||
-        lower.includes("content") ||
         lower.includes("safety") ||
         lower.includes("moderation") ||
         lower.includes("rejected")) {
@@ -214,31 +217,19 @@ function mapFalVideoHttpError(status, body) {
 }
 async function callFalVideoGenerate(params) {
     const voiceId = (params.ownerVoiceId ?? "").trim();
-    const ownerElement = {
-        frontal_image_url: params.ownerPhotoUrl,
-        reference_image_urls: [params.ownerPhotoUrl],
-    };
-    if (voiceId) {
-        ownerElement.voice_id = voiceId;
-    }
+    const queueBase = `https://queue.fal.run/${params.modelId}`;
     const body = {
         prompt: params.prompt,
         start_image_url: params.startImageUrl,
-        elements: [
-            ownerElement,
-            {
-                frontal_image_url: params.peerPhotoUrl,
-                reference_image_urls: [params.peerPhotoUrl],
-            },
-        ],
         duration: VIDEO_DURATION_SECONDS,
-        aspect_ratio: VIDEO_ASPECT_RATIO,
         resolution: "1080p",
     };
-    if (voiceId) {
-        body.voice_ids = [voiceId];
+    if (params.modelId === FAL_VIDEO_MODEL_ID) {
+        body.aspect_ratio = VIDEO_ASPECT_RATIO;
+        if (voiceId)
+            body.voice_ids = [voiceId];
     }
-    const submitRes = await fetch(FAL_VIDEO_QUEUE_BASE, {
+    const submitRes = await fetch(queueBase, {
         method: "POST",
         headers: {
             Authorization: `Key ${params.apiKey}`,
@@ -256,12 +247,17 @@ async function callFalVideoGenerate(params) {
     if (!requestId) {
         throw new https_1.HttpsError("internal", "Video provider returned no request id.");
     }
+    console.info("Fal Playground video submitted", {
+        modelId: params.modelId,
+        requestId,
+    });
     const statusUrl = String(submitted.status_url ?? "").trim() ||
-        `${FAL_VIDEO_QUEUE_BASE}/requests/${requestId}/status`;
+        `${queueBase}/requests/${requestId}/status`;
     const resultUrl = String(submitted.response_url ?? "").trim() ||
-        `${FAL_VIDEO_QUEUE_BASE}/requests/${requestId}`;
-    const deadline = Date.now() + 8 * 60 * 1000;
+        `${queueBase}/requests/${requestId}`;
+    const deadline = Date.now() + 6 * 60 * 1000;
     let delayMs = 2500;
+    let completed = false;
     while (Date.now() < deadline) {
         await sleep(delayMs);
         delayMs = Math.min(delayMs + 500, 8000);
@@ -273,11 +269,17 @@ async function callFalVideoGenerate(params) {
             continue;
         const statusJson = (await statusRes.json());
         const status = String(statusJson.status ?? "").toUpperCase();
-        if (status === "COMPLETED")
+        if (status === "COMPLETED") {
+            completed = true;
             break;
+        }
         if (status === "FAILED" || status === "CANCELLED" || status === "ERROR") {
             throw new https_1.HttpsError("internal", MSG_VIDEO_UNAVAILABLE);
         }
+    }
+    if (!completed) {
+        console.error("Fal Playground video timed out", params.modelId, requestId);
+        throw new https_1.HttpsError("deadline-exceeded", "Video generation is taking longer than expected. Please try again.");
     }
     const resultRes = await fetch(resultUrl, {
         method: "GET",
@@ -468,24 +470,20 @@ exports.generatePlaygroundAiVideo = (0, https_1.onCall)({
         });
     });
     const apiKey = aiImageMemory_1.falKey.value();
-    const ownerVoiceId = await (0, voiceDialogue_1.ensureOwnerKlingVoiceId)({ uid, apiKey });
-    const spokenLine = ownerVoiceId
-        ? (0, voiceDialogue_1.buildSpokenDialogueLine)(adventure.note || adventure.place || adventure.title)
-        : null;
     const videoPrompt = buildPlaygroundVideoPrompt({
         title: adventure.title,
         place: adventure.place,
         note: adventure.note,
         ownerName,
         peerName,
-        spokenLine,
+        spokenLine: null,
     });
     try {
         await creationRef.set({
             status: "running",
             stage: "personalize_image",
-            ownerVoiceBound: Boolean(ownerVoiceId),
-            spokenLine: spokenLine || null,
+            ownerVoiceBound: false,
+            spokenLine: null,
             videoPrompt,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
@@ -510,13 +508,13 @@ exports.generatePlaygroundAiVideo = (0, https_1.onCall)({
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
         // ── Stage 2: animate personalized still ─────────────────────────
+        const modelId = FAL_IMAGE_TO_VIDEO_MODEL_ID;
         const fal = await callFalVideoGenerate({
             apiKey,
             prompt: videoPrompt,
             startImageUrl: storedImage.downloadUrl,
-            ownerPhotoUrl: ownerPhoto,
-            peerPhotoUrl: peerPhoto,
-            ownerVoiceId,
+            modelId,
+            ownerVoiceId: null,
         });
         const storagePath = `users/${uid}/playground/${creationId}/output.mp4`;
         const storedVideo = await copyRemoteVideoToStorage({
@@ -528,6 +526,7 @@ exports.generatePlaygroundAiVideo = (0, https_1.onCall)({
             stage: "completed",
             outputVideoUrl: storedVideo.downloadUrl,
             storagePath,
+            modelId,
             falRequestId: fal.requestId ?? null,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
             completedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -542,7 +541,7 @@ exports.generatePlaygroundAiVideo = (0, https_1.onCall)({
             peerUid,
             tokenCost: aiVideoMemory_1.VIDEO_GENERATION_TOKEN_COST,
             imageModelId: FAL_IMAGE_MODEL_ID,
-            modelId: FAL_VIDEO_MODEL_ID,
+            modelId,
         };
     }
     catch (error) {

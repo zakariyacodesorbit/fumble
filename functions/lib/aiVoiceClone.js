@@ -110,6 +110,10 @@ async function callFalVoiceClone(params) {
             lower.includes("user is locked")) {
             throw new https_1.HttpsError("failed-precondition", "We couldn't save your voice right now. Please try again later.");
         }
+        if (lower.includes("unsupported audio format") ||
+            lower.includes("supported formats")) {
+            throw new https_1.HttpsError("failed-precondition", "That recording format was not accepted. Please record again.");
+        }
         if (lower.includes("10 second") ||
             lower.includes("too short") ||
             lower.includes("duration")) {
