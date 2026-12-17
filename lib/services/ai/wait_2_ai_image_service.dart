@@ -53,6 +53,10 @@ class Wait2AiImageService {
     if (lower.contains('not enough ai coins')) {
       return AppConstant.notEnoughAiCoins;
     }
+    if (lower.contains('reference image') ||
+        lower.contains('profile photo')) {
+      return AppConstant.wait2NeedReferenceOrProfile;
+    }
     if (lower.contains('write a short story')) {
       return AppConstant.wait2NeedPrompt;
     }

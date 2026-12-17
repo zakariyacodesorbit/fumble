@@ -68,6 +68,14 @@ function isHttpUrl(value) {
     const v = value.trim();
     return v.startsWith("https://") || v.startsWith("http://");
 }
+async function profilePhotoOrThrow(uid) {
+    const snap = await db.collection("users").doc(uid).get();
+    const photo = String(snap.data()?.photoUrl ?? "").trim();
+    if (!isHttpUrl(photo)) {
+        throw new https_1.HttpsError("failed-precondition", "Add a reference image, or add a profile photo first.");
+    }
+    return photo;
+}
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -255,7 +263,7 @@ async function refundTokens(params) {
 }
 /**
  * Wait 2 — From gallery → video memory.
- * Requires ≥1 uploaded still image under the user's wait2 Storage path.
+ * Uses gallery photos, or the profile photo when none are picked.
  */
 exports.generateWait2AiVideo = (0, https_1.onCall)({
     invoker: "public",
@@ -272,13 +280,15 @@ exports.generateWait2AiVideo = (0, https_1.onCall)({
     const rawSources = Array.isArray(request.data?.sourceMediaUrls)
         ? request.data.sourceMediaUrls
         : [];
-    if (rawSources.length < 1) {
-        throw new https_1.HttpsError("failed-precondition", "Add at least one photo from your gallery before generating a video.");
-    }
-    if (rawSources.length > MAX_SOURCE_IMAGES) {
+    const cleanedSources = rawSources
+        .map((u) => String(u ?? "").trim())
+        .filter(Boolean);
+    if (cleanedSources.length > MAX_SOURCE_IMAGES) {
         throw new https_1.HttpsError("invalid-argument", `You can use up to ${MAX_SOURCE_IMAGES} photos for a Wait 2 video.`);
     }
-    const sourceMediaUrls = assertOwnedWait2Urls(uid, rawSources.map((u) => String(u ?? "").trim()).filter(Boolean));
+    const sourceMediaUrls = cleanedSources.length > 0
+        ? assertOwnedWait2Urls(uid, cleanedSources)
+        : [await profilePhotoOrThrow(uid)];
     const creationId = (0, crypto_1.randomUUID)();
     const creationRef = db
         .collection("users")

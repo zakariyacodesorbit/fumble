@@ -46,6 +46,18 @@ function isHttpUrl(value: unknown): value is string {
   return v.startsWith("https://") || v.startsWith("http://");
 }
 
+async function profilePhotoOrThrow(uid: string): Promise<string> {
+  const snap = await db.collection("users").doc(uid).get();
+  const photo = String(snap.data()?.photoUrl ?? "").trim();
+  if (!isHttpUrl(photo)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Add a reference image, or add a profile photo first."
+    );
+  }
+  return photo;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -279,7 +291,7 @@ async function refundTokens(params: {
 
 /**
  * Wait 2 — From gallery → video memory.
- * Requires ≥1 uploaded still image under the user's wait2 Storage path.
+ * Uses gallery photos, or the profile photo when none are picked.
  */
 export const generateWait2AiVideo = onCall(
   {
@@ -299,22 +311,19 @@ export const generateWait2AiVideo = onCall(
     const rawSources = Array.isArray(request.data?.sourceMediaUrls)
       ? (request.data.sourceMediaUrls as unknown[])
       : [];
-    if (rawSources.length < 1) {
-      throw new HttpsError(
-        "failed-precondition",
-        "Add at least one photo from your gallery before generating a video."
-      );
-    }
-    if (rawSources.length > MAX_SOURCE_IMAGES) {
+    const cleanedSources = rawSources
+      .map((u) => String(u ?? "").trim())
+      .filter(Boolean);
+    if (cleanedSources.length > MAX_SOURCE_IMAGES) {
       throw new HttpsError(
         "invalid-argument",
         `You can use up to ${MAX_SOURCE_IMAGES} photos for a Wait 2 video.`
       );
     }
-    const sourceMediaUrls = assertOwnedWait2Urls(
-      uid,
-      rawSources.map((u) => String(u ?? "").trim()).filter(Boolean)
-    );
+    const sourceMediaUrls =
+      cleanedSources.length > 0
+        ? assertOwnedWait2Urls(uid, cleanedSources)
+        : [await profilePhotoOrThrow(uid)];
 
     const creationId = randomUUID();
     const creationRef = db

@@ -41,9 +41,7 @@ const aiImageMemory_1 = require("./aiImageMemory");
 const aiPromptValidation_1 = require("./aiPromptValidation");
 const db = admin.firestore();
 const bucket = () => admin.storage().bucket();
-/** Text-to-image (no refs). */
-const FAL_T2I_MODEL = "google/nano-banana-2.1";
-/** Image + reference guidance (1+ refs). */
+/** Image + reference guidance. A profile photo is used when no reference is picked. */
 const FAL_REF_MODEL = "google/nano-banana-2.1/edit";
 const MAX_REFS = 4;
 const MIN_PROMPT_CHARS = 8;
@@ -60,6 +58,14 @@ function isHttpUrl(value) {
         return false;
     const v = value.trim();
     return v.startsWith("https://") || v.startsWith("http://");
+}
+async function profilePhotoOrThrow(uid) {
+    const snap = await db.collection("users").doc(uid).get();
+    const photo = String(snap.data()?.photoUrl ?? "").trim();
+    if (!isHttpUrl(photo)) {
+        throw new https_1.HttpsError("failed-precondition", "Add a reference image, or add a profile photo first.");
+    }
+    return photo;
 }
 /** Only accept Storage URLs under this user's wait2 folder. */
 function assertOwnedWait2Urls(uid, urls) {
@@ -93,33 +99,6 @@ function buildWait2ImagePrompt(prompt, hasRefs) {
     ]
         .filter(Boolean)
         .join(" ");
-}
-async function callFalTextToImage(params) {
-    const response = await fetch(`https://fal.run/${FAL_T2I_MODEL}`, {
-        method: "POST",
-        headers: {
-            Authorization: `Key ${params.apiKey}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-            prompt: params.prompt,
-            aspect_ratio: IMAGE_ASPECT_RATIO,
-            num_images: 1,
-            output_format: "jpeg",
-            safety_tolerance: "2",
-        }),
-    });
-    if (!response.ok) {
-        const body = await response.text().catch(() => "");
-        console.error("Fal Wait2 T2I error", response.status, body.slice(0, 500));
-        throw falHttpsError(response.status, body);
-    }
-    const json = (await response.json());
-    const imageUrl = json.images?.[0]?.url?.trim() ?? "";
-    if (!imageUrl) {
-        throw new https_1.HttpsError("internal", "Image generation returned no image.");
-    }
-    return { imageUrl, seed: json.seed };
 }
 async function callFalWithRefs(params) {
     const response = await fetch(`https://fal.run/${FAL_REF_MODEL}`, {
@@ -214,7 +193,7 @@ async function refundTokens(params) {
 }
 /**
  * Wait 2 — Generate with AI (personal image story).
- * Prompt required; optional reference images from the user's wait2 uploads.
+ * Prompt required. Uses picked reference images, or the profile photo when none are picked.
  */
 exports.generateWait2AiImage = (0, https_1.onCall)({
     invoker: "public",
@@ -234,14 +213,15 @@ exports.generateWait2AiImage = (0, https_1.onCall)({
     if (rawRefs.length > MAX_REFS) {
         throw new https_1.HttpsError("invalid-argument", `You can add up to ${MAX_REFS} reference images.`);
     }
-    const referenceImageUrls = assertOwnedWait2Urls(uid, rawRefs.map((u) => String(u ?? "").trim()).filter(Boolean));
+    const ownedRefs = assertOwnedWait2Urls(uid, rawRefs.map((u) => String(u ?? "").trim()).filter(Boolean));
+    const referenceImageUrls = ownedRefs.length > 0 ? ownedRefs : [await profilePhotoOrThrow(uid)];
     const creationId = (0, crypto_1.randomUUID)();
     const creationRef = db
         .collection("users")
         .doc(uid)
         .collection("wait2Creations")
         .doc(creationId);
-    const modelId = referenceImageUrls.length > 0 ? FAL_REF_MODEL : FAL_T2I_MODEL;
+    const modelId = FAL_REF_MODEL;
     await db.runTransaction(async (tx) => {
         const userRef = db.collection("users").doc(uid);
         const userSnap = await tx.get(userRef);
@@ -282,16 +262,11 @@ exports.generateWait2AiImage = (0, https_1.onCall)({
             status: "running",
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
-        const fal = referenceImageUrls.length > 0
-            ? await callFalWithRefs({
-                apiKey: aiImageMemory_1.falKey.value(),
-                prompt: falPrompt,
-                imageUrls: referenceImageUrls,
-            })
-            : await callFalTextToImage({
-                apiKey: aiImageMemory_1.falKey.value(),
-                prompt: falPrompt,
-            });
+        const fal = await callFalWithRefs({
+            apiKey: aiImageMemory_1.falKey.value(),
+            prompt: falPrompt,
+            imageUrls: referenceImageUrls,
+        });
         const storagePath = `users/${uid}/wait2/${creationId}/output.jpg`;
         const stored = await copyRemoteImageToStorage({
             sourceUrl: fal.imageUrl,

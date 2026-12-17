@@ -87,6 +87,9 @@ class Wait2AiVideoService {
     if (lower.contains('not enough ai coins')) {
       return AppConstant.notEnoughAiCoins;
     }
+    if (lower.contains('reference image')) {
+      return AppConstant.wait2NeedReferenceOrProfile;
+    }
     if (lower.contains('profile photo')) {
       return AppConstant.wait2PresetNeedProfilePhoto;
     }

@@ -166,9 +166,23 @@ class _Wait2FumbleTabState extends ConsumerState<Wait2FumbleTab> {
     }
 
     final useAiImage = _mediaSource == _MediaSource.generateWithAi;
-    if (!useAiImage && _pickedImages.isEmpty) {
-      showAppToast(AppConstant.wait2NeedGalleryPhotos, isError: true);
-      return;
+    if (_pickedImages.isEmpty) {
+      var hasProfile = false;
+      try {
+        final profile = await ref.read(currentUserProfileProvider.future);
+        hasProfile = profile?.photoUrl?.trim().isNotEmpty == true;
+      } catch (_) {
+        hasProfile =
+            ref.read(currentUserProfileProvider).valueOrNull?.photoUrl
+                ?.trim()
+                .isNotEmpty ==
+            true;
+      }
+      if (!mounted) return;
+      if (!hasProfile) {
+        showAppToast(AppConstant.wait2NeedReferenceOrProfile, isError: true);
+        return;
+      }
     }
 
     setState(() => _checkingStory = true);

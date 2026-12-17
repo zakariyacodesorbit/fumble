@@ -463,6 +463,8 @@ abstract final class AppConstant {
       "Your story needs where you are, who's included, and what you're doing.";
   static const String wait2NeedGalleryPhotos =
       'Add at least one photo from your gallery.';
+  static const String wait2NeedReferenceOrProfile =
+      'Add a reference image, or add a profile photo first.';
   static const String wait2TooManyImages = 'You can add up to 6 images.';
   static const String wait2MediaTooLarge =
       'Each photo must be under 8 MB.';
