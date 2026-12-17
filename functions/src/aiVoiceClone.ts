@@ -100,6 +100,15 @@ async function callFalVoiceClone(params: {
       );
     }
     if (
+      lower.includes("unsupported audio format") ||
+      lower.includes("supported formats")
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        "That recording format was not accepted. Please record again."
+      );
+    }
+    if (
       lower.includes("10 second") ||
       lower.includes("too short") ||
       lower.includes("duration")

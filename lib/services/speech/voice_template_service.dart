@@ -140,44 +140,26 @@ class VoiceTemplateService {
       }
     }
 
+    // MiniMax voice clone accepts WAV and MP3 only. AAC/M4A is rejected.
     final path = p.join(
       Directory.systemTemp.path,
-      'fumble_voice_${const Uuid().v4()}.m4a',
+      'fumble_voice_${const Uuid().v4()}.wav',
     );
     _activePath = path;
 
     try {
       await _recorder.start(
         const RecordConfig(
-          encoder: AudioEncoder.aacLc,
-          bitRate: 128000,
+          encoder: AudioEncoder.wav,
           sampleRate: 44100,
           numChannels: 1,
         ),
         path: path,
       );
     } catch (e, st) {
-      debugPrint('[VoiceTemplate] start aac failed: $e\n$st');
-      // Fallback encoder for devices that reject AAC/m4a.
-      final wavPath = p.join(
-        Directory.systemTemp.path,
-        'fumble_voice_${const Uuid().v4()}.wav',
-      );
-      _activePath = wavPath;
-      try {
-        await _recorder.start(
-          const RecordConfig(
-            encoder: AudioEncoder.wav,
-            sampleRate: 44100,
-            numChannels: 1,
-          ),
-          path: wavPath,
-        );
-      } catch (e2, st2) {
-        debugPrint('[VoiceTemplate] start wav failed: $e2\n$st2');
-        _activePath = null;
-        throw VoiceTemplateException(AppConstant.voiceRecordFailed);
-      }
+      debugPrint('[VoiceTemplate] start wav failed: $e\n$st');
+      _activePath = null;
+      throw VoiceTemplateException(AppConstant.voiceRecordFailed);
     }
 
     _recording = true;
@@ -258,8 +240,11 @@ class VoiceTemplateService {
       throw VoiceTemplateException(AppConstant.voiceUploadFailed);
     }
     final ext = p.extension(file.path).toLowerCase();
-    final name = ext == '.wav' ? 'template.wav' : 'template.m4a';
-    final contentType = ext == '.wav' ? 'audio/wav' : 'audio/mp4';
+    if (ext != '.wav' && ext != '.mp3') {
+      throw VoiceTemplateException(AppConstant.voiceRecordFailed);
+    }
+    final name = ext == '.mp3' ? 'template.mp3' : 'template.wav';
+    final contentType = ext == '.mp3' ? 'audio/mpeg' : 'audio/wav';
     final ref = _storage
         .ref()
         .child('users')
@@ -340,6 +325,10 @@ class VoiceTemplateService {
         lower.contains('too short') ||
         lower.contains('at least 10')) {
       return AppConstant.voiceTooShort;
+    }
+    if (lower.contains('format was not accepted') ||
+        lower.contains('unsupported audio')) {
+      return msg;
     }
     if (lower.contains('not enough ai coins') ||
         lower.contains('resource-exhausted')) {

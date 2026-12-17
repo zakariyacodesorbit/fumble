@@ -707,8 +707,8 @@ class _ConnectionDetailScreenState
               final locationLabel = placeText.isNotEmpty
                   ? placeText
                   : (pin != null
-                      ? AppConstant.pinnedLocation
-                      : AppConstant.enterFumbleLocation);
+                        ? AppConstant.pinnedLocation
+                        : AppConstant.enterFumbleLocation);
               final whatsAppNumber = connection.visibleWhatsApp?.trim();
               final showWhatsApp =
                   whatsAppNumber != null && whatsAppNumber.isNotEmpty;

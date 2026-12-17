@@ -96,7 +96,11 @@ service firebase.storage {
           request.resource.contentType.matches('audio/.*')
           || request.resource.contentType == 'application/octet-stream'
         )
-        && (fileName == 'template.m4a' || fileName == 'template.wav');
+        && (
+          fileName == 'template.wav' ||
+          fileName == 'template.mp3' ||
+          fileName == 'template.m4a'
+        );
       allow delete: if request.auth != null && request.auth.uid == userId;
     }
   }
