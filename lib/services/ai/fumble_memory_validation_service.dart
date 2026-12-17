@@ -22,7 +22,7 @@ class FumbleMemoryCheck {
 
   final String context;
 
-  /// Required details are present. Occasion does not block a save.
+  /// Place, indoor/outdoor, and meeting history are required. Occasion is not.
   bool get complete => place && insideOutside && firstTime;
 
   factory FumbleMemoryCheck.fromMap(Map<String, dynamic> data) {
@@ -30,7 +30,7 @@ class FumbleMemoryCheck {
       memory: (data['memory'] as String? ?? '').trim(),
       place: data['place'] == true,
       insideOutside: data['insideOutside'] == true,
-      firstTime: data['firstTime'] == true,
+      firstTime: data['firstTimeLastime'] == true || data['firstTime'] == true,
       occasion: data['occasion'] == true,
       context: (data['context'] as String? ?? '').trim(),
     );

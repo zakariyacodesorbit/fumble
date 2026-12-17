@@ -601,7 +601,7 @@ class _ConnectionDetailScreenState
           appBar: AppAppBar(
             title: AppConstant.brand,
             brandTitle: true,
-            showBack: true,
+            showBack: true,  
             onBack: _saving ? null : () => unawaited(_onBack()),
             actions: [
               AiCoinsBadge(
