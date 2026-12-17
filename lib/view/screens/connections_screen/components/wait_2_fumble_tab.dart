@@ -290,7 +290,9 @@ class _Wait2FumbleTabState extends ConsumerState<Wait2FumbleTab> {
   @override
   Widget build(BuildContext context) {
     final creationsAsync = ref.watch(wait2CreationsProvider);
-    final creations = creationsAsync.valueOrNull ?? const <Wait2Creation>[];
+    final creations = (creationsAsync.valueOrNull ?? const <Wait2Creation>[])
+        .where((c) => !c.isRefundedVideo)
+        .toList(growable: false);
     // Survive tab switches: Firestore pending/running jobs keep the loader up
     // even if local `_generating` was reset when this widget rebuilt.
     final remoteRunning =

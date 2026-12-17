@@ -44,8 +44,8 @@ const bucket = () => admin.storage().bucket();
 /** MiniMax voice clone (+ optional TTS preview). Sample must be ≥10s. */
 const FAL_MODEL_ID = "fal-ai/minimax/voice-clone";
 const FAL_ENDPOINT = `https://fal.run/${FAL_MODEL_ID}`;
-/** Voice clone is priced on its own. Image generation is 10 coins. */
-const VOICE_CLONE_TOKEN_COST = 1;
+/** Voice clone costs 10 coins. */
+const VOICE_CLONE_TOKEN_COST = 10;
 function requireAuth(request) {
     if (!request.auth?.uid) {
         throw new https_1.HttpsError("unauthenticated", "Authentication required.");

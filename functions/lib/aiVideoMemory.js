@@ -45,11 +45,11 @@ const db = admin.firestore();
 /** Backend-controlled cost (never trust the client). Video is more expensive. */
 exports.VIDEO_GENERATION_TOKEN_COST = 20;
 /**
- * Animate the locked still with Kling image-to-video.
- * Seedance 2.5's output checker rejected the finished clip.
+ * The locked still stays 16:9. Kling image-to-video would copy that shape,
+ * so this uses reference-to-video, which can output 9:16 from that still.
  */
-const FAL_MODEL_ID = falQueue_1.KLING_V4_IMAGE_TO_VIDEO_MODEL_ID;
-const FAL_IMAGE_TO_VIDEO_MODEL_ID = FAL_MODEL_ID;
+const FAL_MODEL_ID = falQueue_1.KLING_V4_REFERENCE_TO_VIDEO_MODEL_ID;
+const FAL_VIDEO_MODEL_ID = FAL_MODEL_ID;
 /** Practical prompt cap for the video model. */
 const FAL_VIDEO_PROMPT_MAX_CHARS = 8000;
 /** User-facing copy — never surface provider jargon. */
@@ -87,10 +87,10 @@ function formatEncounterMeta(data) {
     return parts.join(". ");
 }
 /**
- * Kling 4.0 Reference-to-Video prompt (practical char cap with memory).
+ * Kling 4.0 reference-to-video prompt.
  *
- * start_image_url is the locked AI image (first-frame continuity).
- * Do not ask the video model to rebuild faces from separate profile photos.
+ * @Image1 is the locked 16:9 still. The request aspect is 9:16.
+ * Do not send profile photos. The stored image stays landscape.
  */
 function buildVideoPrompt(input) {
     const personA = input.ownerName.trim() || "Person A";
@@ -102,16 +102,18 @@ function buildVideoPrompt(input) {
         ? `Audio: ${personA} speaks using @Voice1, saying exactly: "${spoken}". Keep ambient sound under the dialogue. ${personB} does not speak. Lip-sync ${personA} to the line.`
         : "Audio: ambient sound and soft music. Do not invent dialogue.";
     const prefix = [
-        "Generate one 8 second photorealistic 9:16 vertical video that continues the start image as the exact first frame.",
-        "Keep the entire shot in a tall phone frame. Do not switch to landscape.",
-        `${personA} and ${personB} stay as they already appear in the start image for the whole clip. Do not change their faces, clothing, or who is who.`,
-        "Preserve the start image location, background, lighting, and composition. Do not change the location or suddenly reposition anyone.",
-        "The memory is the source of truth for action. Animate only what fits the memory and the start frame.",
-        "One continuous moment from the start frame. Natural motion: blink, breathe, gestures, and correct hands. Subtle camera only.",
+        "Generate one 8 second photorealistic 9:16 vertical portrait video.",
+        "@Image1 is the landscape memory still. Reframe it into a tall phone frame.",
+        "Keep both people fully visible. Do not crop either person out and do not add black bars.",
+        "Extend the same place above and below so the shot fills 9:16. Do not switch to landscape.",
+        `${personA} and ${personB} stay as they already appear in @Image1 for the whole clip. Do not change their faces, clothing, or who is who.`,
+        "Preserve the location, background, and lighting from @Image1. Do not change the location or suddenly reposition anyone.",
+        "The memory is the source of truth for action. Animate only what fits the memory and @Image1.",
+        "One continuous moment. Natural motion: blink, breathe, gestures, and correct hands. Subtle camera only.",
         audioRule,
-        "Priority: continuity with the start image, then memory accuracy, then natural motion.",
+        "Priority: a filled 9:16 portrait frame, then continuity with @Image1, then memory accuracy, then natural motion.",
     ].join(" ");
-    const suffix = ` Final: the video continues the start image in 9:16 portrait and tells the memory. ${personA} and ${personB} remain recognizable.`;
+    const suffix = ` Final: a 9:16 portrait video that reframes @Image1 and tells the memory. ${personA} and ${personB} remain recognizable and fully in frame.`;
     const metaPart = meta ? ` Context: ${meta}.` : "";
     const fixedLen = prefix.length + metaPart.length + suffix.length;
     const memoryBudget = Math.max(80, FAL_VIDEO_PROMPT_MAX_CHARS - fixedLen - " Memory: ".length);
@@ -298,7 +300,7 @@ exports.generateAiVideoMemory = (0, https_1.onCall)({
             encounterPath: `users/${uid}/connections/${peerUid}`,
             status: "pending",
             tokenCost: exports.VIDEO_GENERATION_TOKEN_COST,
-            modelId: FAL_IMAGE_TO_VIDEO_MODEL_ID,
+            modelId: FAL_VIDEO_MODEL_ID,
             memorySnapshot: memory,
             encounterMeta: formatEncounterMeta(connection),
             lockedAiImageUrl: lockedImageUrl,
@@ -311,9 +313,8 @@ exports.generateAiVideoMemory = (0, https_1.onCall)({
         });
     });
     const apiKey = aiImageMemory_1.falKey.value();
-    // Image-to-video animates the locked still. Reference-to-video with the
-    // cloned voice was accepted by the queue, then ran until the function
-    // was killed, so the app only saw a failure.
+    // The still stays landscape. Reference-to-video outputs 9:16 from it.
+    // No profile photos and no voice binding.
     const prompt = buildVideoPrompt({
         memory,
         meta: formatEncounterMeta(connection),
@@ -328,14 +329,14 @@ exports.generateAiVideoMemory = (0, https_1.onCall)({
             spokenLine: null,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
-        const modelId = FAL_IMAGE_TO_VIDEO_MODEL_ID;
+        const modelId = FAL_VIDEO_MODEL_ID;
         const storagePath = `users/${uid}/connections/${peerUid}/aiVideos/${generationId}.mp4`;
-        // Queue returns immediately. The webhook stores the file and locks it.
-        // The locked still is reused; this does not generate a new image.
+        // Queue returns immediately. The webhook stores the file.
+        // The locked still is sent as @Image1 and is not replaced.
         await (0, falQueue_1.enqueueVideoJob)({
             apiKey,
             modelId,
-            input: (0, falQueue_1.klingStillToVideoInput)(prompt, lockedImageUrl),
+            input: (0, falQueue_1.klingPortraitFromStillInput)(prompt, lockedImageUrl),
             kind: "meeting",
             ownerUid: uid,
             peerUid,

@@ -17,6 +17,7 @@ class Wait2Creation {
     this.storagePath,
     this.tokenCost,
     this.modelId,
+    this.refunded = false,
     this.createdAt,
     this.updatedAt,
   });
@@ -35,6 +36,7 @@ class Wait2Creation {
   final String? storagePath;
   final int? tokenCost;
   final String? modelId;
+  final bool refunded;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -45,10 +47,12 @@ class Wait2Creation {
   bool get succeeded => status == 'succeeded';
   bool get isRunning => status == 'pending' || status == 'running';
 
-  String? get primaryOutputUrl =>
-      (outputVideoUrl?.trim().isNotEmpty ?? false)
-          ? outputVideoUrl
-          : outputImageUrl;
+  /// A video whose coins were returned. Hidden from the Wait 2 list.
+  bool get isRefundedVideo => isVideo && (refunded || status == 'refunded');
+
+  String? get primaryOutputUrl => (outputVideoUrl?.trim().isNotEmpty ?? false)
+      ? outputVideoUrl
+      : outputImageUrl;
 
   factory Wait2Creation.fromDoc(DocumentSnapshot doc) {
     final data = (doc.data() as Map<String, dynamic>?) ?? const {};
@@ -84,6 +88,7 @@ class Wait2Creation {
       storagePath: (data['storagePath'] as String?)?.trim(),
       tokenCost: (data['tokenCost'] as num?)?.toInt(),
       modelId: (data['modelId'] as String?)?.trim(),
+      refunded: data['refunded'] == true,
       createdAt: ts(data['createdAt']),
       updatedAt: ts(data['updatedAt']),
     );

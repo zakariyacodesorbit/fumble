@@ -33,8 +33,9 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.KLING_V4_IMAGE_TO_VIDEO_MODEL_ID = exports.KLING_O3_STANDARD_MODEL_ID = exports.KLING_O3_PRO_MODEL_ID = void 0;
+exports.KLING_V4_REFERENCE_TO_VIDEO_MODEL_ID = exports.KLING_V4_IMAGE_TO_VIDEO_MODEL_ID = exports.KLING_O3_STANDARD_MODEL_ID = exports.KLING_O3_PRO_MODEL_ID = void 0;
 exports.klingStillToVideoInput = klingStillToVideoInput;
+exports.klingPortraitFromStillInput = klingPortraitFromStillInput;
 exports.mapFalSubmitError = mapFalSubmitError;
 exports.enqueueVideoJob = enqueueVideoJob;
 const admin = __importStar(require("firebase-admin"));
@@ -56,6 +57,21 @@ function klingStillToVideoInput(prompt, startImageUrl) {
     return {
         prompt,
         start_image_url: startImageUrl,
+        duration: 8,
+        resolution: "1080p",
+    };
+}
+/**
+ * Portrait clip from a landscape still.
+ * Image-to-video has no aspect field and copies the still. Reference-to-video
+ * can keep that still as @Image1 and output 9:16.
+ */
+exports.KLING_V4_REFERENCE_TO_VIDEO_MODEL_ID = "kling/v4/reference-to-video";
+function klingPortraitFromStillInput(prompt, stillImageUrl) {
+    return {
+        prompt,
+        image_urls: [stillImageUrl],
+        aspect_ratio: "9:16",
         duration: 8,
         resolution: "1080p",
     };

@@ -30,6 +30,27 @@ export function klingStillToVideoInput(
   };
 }
 
+/**
+ * Portrait clip from a landscape still.
+ * Image-to-video has no aspect field and copies the still. Reference-to-video
+ * can keep that still as @Image1 and output 9:16.
+ */
+export const KLING_V4_REFERENCE_TO_VIDEO_MODEL_ID =
+  "kling/v4/reference-to-video";
+
+export function klingPortraitFromStillInput(
+  prompt: string,
+  stillImageUrl: string
+): Record<string, unknown> {
+  return {
+    prompt,
+    image_urls: [stillImageUrl],
+    aspect_ratio: "9:16",
+    duration: 8,
+    resolution: "1080p",
+  };
+}
+
 export type VideoJobKind = "meeting" | "playground" | "wait2" | "wait2Preset";
 
 const MSG_VIDEO_UNAVAILABLE =

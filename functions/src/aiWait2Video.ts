@@ -4,10 +4,6 @@ import { randomUUID } from "crypto";
 import { falKey } from "./aiImageMemory";
 import { VIDEO_GENERATION_TOKEN_COST } from "./aiVideoMemory";
 import { assertMeaningfulAiPrompt } from "./aiPromptValidation";
-import {
-  buildSpokenDialogueLine,
-  ensureOwnerKlingVoiceId,
-} from "./voiceDialogue";
 import { resolveWait2Preset, ResolvedWait2Preset } from "./presetResolve";
 import { enqueueVideoJob, KLING_V4_IMAGE_TO_VIDEO_MODEL_ID, klingStillToVideoInput } from "./falQueue";
 
@@ -17,7 +13,7 @@ const bucket = () => admin.storage().bucket();
 /**
  * Kling 4.0 reference-to-video — first image = start frame;
  * additional images = identity/style elements.
- * Supports voice_ids (@Voice1) with profile/gallery stills (no video element required).
+ * The typed story directs the picture only. It is not spoken.
  */
 const FAL_MODEL_ID = "kling/v4/reference-to-video";
 const VIDEO_DURATION_SECONDS = 8;
@@ -78,25 +74,20 @@ function assertOwnedWait2Urls(uid: string, urls: string[]): string[] {
   return cleaned;
 }
 
-function buildWait2VideoPrompt(
-  prompt: string,
-  spokenLine?: string | null
-): string {
+function buildWait2VideoPrompt(prompt: string): string {
   const story = prompt.trim();
-  const spoken = (spokenLine ?? "").trim();
-  const hasDialogue = spoken.length > 0;
-  const audioRule = hasDialogue
-    ? `Audio: the person in the start image speaks using @Voice1, saying exactly: "${spoken}". Keep ambient sound under the dialogue. Lip-sync the speaker.`
-    : "Natural motion and ambient audio. Do not invent unrelated events.";
   const prefix = [
     "Generate one 8s photorealistic 9:16 vertical portrait video that continues the start image as the first frame.",
     "Keep the entire shot in a tall phone frame (portrait), never landscape. Compose motion for upright vertical viewing.",
-    "Use the user's story to drive motion, mood, and pacing. Keep subjects consistent with reference images.",
-    audioRule,
-    "No text overlays or watermarks.",
+    "The user's story is visual direction only. Use it for the place, action, mood, and motion.",
+    "Do not speak, narrate, read, or voice the story. No dialogue and no voiceover.",
+    "Audio: ambient sound of the place only, such as the street and footsteps. Nobody talks.",
+    "Keep subjects consistent with reference images. Do not invent unrelated events.",
+    "No text overlays, captions, or watermarks.",
     "Priority: visual continuity with uploaded media → story accuracy → natural motion.",
   ].join(" ");
-  const suffix = " Final: continue from the start image in 9:16 portrait and tell the story.";
+  const suffix =
+    " Final: continue from the start image in 9:16 portrait and show the story without speech.";
   const fixed = prefix.length + suffix.length + " Story: ".length;
   const budget = Math.max(60, FAL_VIDEO_PROMPT_MAX_CHARS - fixed);
   const clipped =
@@ -226,33 +217,24 @@ export const generateWait2AiVideo = onCall(
     const elements = sourceMediaUrls.slice(1);
 
     const apiKey = falKey.value();
-    const ownerVoiceId = await ensureOwnerKlingVoiceId({ uid, apiKey });
-    const spokenLine = ownerVoiceId
-      ? buildSpokenDialogueLine(prompt)
-      : null;
 
     try {
-      const videoPrompt = buildWait2VideoPrompt(prompt, spokenLine);
+      const videoPrompt = buildWait2VideoPrompt(prompt);
       await creationRef.set(
         {
           status: "running" satisfies GenerationStatus,
-          ownerVoiceBound: Boolean(ownerVoiceId),
-          spokenLine: spokenLine || null,
+          ownerVoiceBound: false,
+          spokenLine: null,
           videoPrompt,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         },
         { merge: true }
       );
 
-      const voiceId = (ownerVoiceId ?? "").trim();
-      const klingElements = elements.map((url, index) => {
-        const el: Record<string, unknown> = {
-          frontal_image_url: url,
-          reference_image_urls: [url],
-        };
-        if (index === 0 && voiceId) el.voice_id = voiceId;
-        return el;
-      });
+      const klingElements = elements.map((url) => ({
+        frontal_image_url: url,
+        reference_image_urls: [url],
+      }));
       const input: Record<string, unknown> = {
         prompt: videoPrompt,
         start_image_url: startImageUrl,
@@ -261,7 +243,6 @@ export const generateWait2AiVideo = onCall(
         resolution: "1080p",
       };
       if (klingElements.length > 0) input.elements = klingElements;
-      if (voiceId) input.voice_ids = [voiceId];
 
       const storagePath = `users/${uid}/wait2/${creationId}/output.mp4`;
       await enqueueVideoJob({
@@ -936,8 +917,9 @@ async function retryWait2Video(params: {
     ? (data.sourceMediaUrls as unknown[]).map((u) => String(u ?? "").trim())
     : [];
   const startImageUrl = urls.find((u) => isHttpUrl(u)) ?? "";
+  const story = String(data.prompt ?? "").trim();
   const prompt = String(data.videoPrompt ?? "").trim();
-  if (!isHttpUrl(startImageUrl) || !prompt) {
+  if (!isHttpUrl(startImageUrl) || (!story && !prompt)) {
     throw new HttpsError(
       "failed-precondition",
       "The saved still is missing. Generate again."
@@ -961,31 +943,32 @@ async function retryWait2Video(params: {
   }
   const refunded = data.refunded === true || data.status === "refunded";
   await chargeWait2Retry({ uid: params.uid, creationRef, refunded });
+  const visualPrompt = story ? buildWait2VideoPrompt(story) : prompt;
+  await creationRef.set(
+    {
+      ownerVoiceBound: false,
+      spokenLine: null,
+      videoPrompt: visualPrompt,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    },
+    { merge: true }
+  );
   const elements = urls
     .slice(1)
     .filter((u) => isHttpUrl(u) && u !== startImageUrl);
   const apiKey = falKey.value();
-  const ownerVoiceId = data.ownerVoiceBound
-    ? await ensureOwnerKlingVoiceId({ uid: params.uid, apiKey })
-    : null;
-  const voiceId = (ownerVoiceId ?? "").trim();
-  const klingElements = elements.map((url, index) => {
-    const el: Record<string, unknown> = {
-      frontal_image_url: url,
-      reference_image_urls: [url],
-    };
-    if (index === 0 && voiceId) el.voice_id = voiceId;
-    return el;
-  });
+  const klingElements = elements.map((url) => ({
+    frontal_image_url: url,
+    reference_image_urls: [url],
+  }));
   const input: Record<string, unknown> = {
-    prompt,
+    prompt: visualPrompt,
     start_image_url: startImageUrl,
     duration: VIDEO_DURATION_SECONDS,
     aspect_ratio: VIDEO_ASPECT_RATIO,
     resolution: "1080p",
   };
   if (klingElements.length > 0) input.elements = klingElements;
-  if (voiceId) input.voice_ids = [voiceId];
   const storagePath = `users/${params.uid}/wait2/${params.creationId}/output.mp4`;
   try {
     await enqueueVideoJob({
