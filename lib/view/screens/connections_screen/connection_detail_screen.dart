@@ -8,6 +8,7 @@ import 'package:fumble/core/navigation/router_navigator.dart';
 import 'package:fumble/core/theme/colors.dart';
 import 'package:fumble/data/models/connection.dart';
 import 'package:fumble/services/ai/ai_image_memory_service.dart';
+import 'package:fumble/services/ai/fumble_memory_validation_service.dart';
 import 'package:fumble/services/ai/ai_video_memory_service.dart';
 import 'package:fumble/services/network/connection_manager.dart';
 import 'package:fumble/services/network/network_guard.dart';
@@ -69,6 +70,8 @@ class _ConnectionDetailScreenState
   var _locationSeeded = false;
   var _seedingControllers = false;
   var _saving = false;
+  var _validatingMemory = false;
+  FumbleMemoryCheck? _memoryCheck;
   var _editingName = false;
   DateTime? _editedMoment;
   var _listening = false;
@@ -254,8 +257,44 @@ class _ConnectionDetailScreenState
     }
   }
 
+  Future<bool> _checkMemoryBeforeSave() async {
+    final note = _note.text.trim();
+    if (note.isEmpty) return true;
+    if (!await NetworkGuard.ensureOnline()) return false;
+    setState(() => _validatingMemory = true);
+    try {
+      final result = await ref
+          .read(fumbleMemoryValidationServiceProvider)
+          .validate(note);
+      if (!mounted) return false;
+      setState(() {
+        _validatingMemory = false;
+        _memoryCheck = FumbleMemoryCheck(
+          memory: note,
+          place: result.place,
+          insideOutside: result.insideOutside,
+          firstTime: result.firstTime,
+          occasion: result.occasion,
+          context: result.context,
+        );
+      });
+      if (!_memoryCheck!.complete) {
+        showAppToast(AppConstant.memoryNotSaved, isError: true);
+        return false;
+      }
+      return true;
+    } on FumbleMemoryValidationException catch (e) {
+      if (!mounted) return false;
+      setState(() => _validatingMemory = false);
+      showAppToast(e.message, isError: true);
+      return false;
+    }
+  }
+
   Future<void> _onSaveNote(Connection connection) async {
-    if (_saving) return;
+    if (_saving || _validatingMemory) return;
+    final ready = await _checkMemoryBeforeSave();
+    if (!ready || !mounted) return;
     setState(() => _saving = true);
     final ok = await ConnectionDetailActions.saveNote(
       ref: ref,
@@ -272,7 +311,13 @@ class _ConnectionDetailScreenState
         _editingName = false;
       }
     });
-    if (ok) showAppToast(AppConstant.savedPermanentlyWithFumble);
+    if (ok) {
+      showAppToast(
+        _note.text.trim().isEmpty
+            ? AppConstant.savedPermanentlyWithFumble
+            : AppConstant.memorySavedSuccess,
+      );
+    }
   }
 
   Future<void> _generateAiVideo(Connection connection) async {
@@ -519,7 +564,7 @@ class _ConnectionDetailScreenState
     final aiBusy = generatingImage || generatingVideo || _lockingImage;
 
     return PopScope(
-      canPop: !_saving && !aiBusy,
+      canPop: !_saving && !_validatingMemory && !aiBusy,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         await _onBack();
@@ -720,6 +765,7 @@ class _ConnectionDetailScreenState
                             isListening: _listening,
                             noteEnabled:
                                 !_saving &&
+                                !_validatingMemory &&
                                 !_listening &&
                                 !generatingImage &&
                                 !generatingVideo &&
@@ -732,10 +778,14 @@ class _ConnectionDetailScreenState
                             isGeneratingVideo: generatingVideo,
                             isLockingImage: _lockingImage,
                             imageLocked: connection.hasLockedAiImage,
-                            canSaveMemory: dirty && !_saving,
+                            canSaveMemory:
+                                dirty && !_saving && !_validatingMemory,
                             memorySaved: !dirty && _note.text.trim().isNotEmpty,
+                            memoryCheck: _memoryCheck,
+                            isValidatingMemory: _validatingMemory,
                             isVoiceStarting: _voiceStarting,
-                            onSaveMemoryTap: dirty && !_saving
+                            onSaveMemoryTap:
+                                dirty && !_saving && !_validatingMemory
                                 ? () => _onSaveNote(connection)
                                 : null,
                             onRecordTap:

@@ -230,13 +230,16 @@ abstract final class AppConstant {
       'e.g. First time we met — inside the Skyline Ballroom Hotel by the Christmas tree at the Tech & Cheers party. Shook hands, talked product roadmaps, never made it to the food table.';
   static const String savedPermanentlyWithFumble =
       'Saved permanently with this Fumble.';
+  static const String memorySavedSuccess = 'Memory saved.';
+  static const String memoryNotSaved =
+      'Memory not saved. Add the missing details and try again.';
   static const String recordMemoryTab = 'RECORD MEMORY';
   static const String aiGenerationTab = 'AI IMAGE MEMORY';
   static const String aiVideoMemoryTab = 'AI VIDEO MEMORY';
   static const String sayItLikeThis = 'SAY IT LIKE THIS';
   static const String typeItOrSayItInOneGo = 'TYPE IT OR SAY IT IN ONE GO';
   static const String fumbledMemoryHint =
-      'Type or record it. Include the place name, inside or outside, and whether it was the first time. Occasion and what happened are helpful details.';
+      'Write it the way you remember it. The check reads the meaning, so you do not need special words.';
   static const String memoryChecklistPlace = 'NAME OF THE PLACE';
   static const String memoryChecklistInsideOutside = 'INSIDE OR OUTSIDE';
   static const String memoryChecklistFirstTime = 'FIRST TIME OR MET BEFORE';
@@ -245,6 +248,8 @@ abstract final class AppConstant {
   static String fumbledMemoryWordCount(int count) =>
       '$count/$fumbledMemoryMaxWords words';
   static const String saveTheMemory = 'SAVE THE MEMORY';
+  /// Shown on the Record Memory CTA while the server checks the memory.
+  static const String checkingTheMemory = 'CHECKING THE MEMORY…';
   /// Shown on the Record Memory CTA while speech-to-text is active (Base44).
   static const String readingItMemory = 'READING IT…';
   static const String yourMemory = 'YOUR MEMORY';
@@ -254,18 +259,21 @@ abstract final class AppConstant {
     required bool place,
     required bool insideOutside,
     required bool firstTime,
+    bool occasion = false,
   }) {
     final parts = <String>[
       if (place) 'the place',
       if (insideOutside) 'inside/outside',
       if (firstTime) 'first time',
+      if (occasion) 'the occasion',
     ];
     if (parts.isEmpty) return 'Saved.';
     if (parts.length == 1) return 'Saved. ${parts.first} is covered.';
     if (parts.length == 2) {
       return 'Saved. ${parts[0]} and ${parts[1]} are covered.';
     }
-    return 'Saved. ${parts[0]}, ${parts[1]} and ${parts[2]} are covered.';
+    final last = parts.removeLast();
+    return 'Saved. ${parts.join(', ')} and $last are covered.';
   }
   static const String whosInTheMemory = "WHO'S IN THE MEMORY";
   static const String includeYourself = 'INCLUDE YOURSELF';

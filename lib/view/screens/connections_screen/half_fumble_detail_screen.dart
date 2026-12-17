@@ -9,6 +9,7 @@ import 'package:fumble/core/theme/colors.dart';
 import 'package:fumble/data/models/half_fumble.dart';
 import 'package:fumble/data/repositories/half_fumble_repository.dart';
 import 'package:fumble/services/ai/ai_image_memory_service.dart';
+import 'package:fumble/services/ai/fumble_memory_validation_service.dart';
 import 'package:fumble/services/half_fumble/half_fumble_invite_share.dart';
 import 'package:fumble/services/location/fumble_location_service.dart';
 import 'package:fumble/services/network/network_guard.dart';
@@ -60,6 +61,8 @@ class _HalfFumbleDetailScreenState
   var _locationSeeded = false;
   var _seedingControllers = false;
   var _saving = false;
+  var _validatingMemory = false;
+  FumbleMemoryCheck? _memoryCheck;
   var _sendingInvite = false;
   var _editingName = false;
   var _editingLocation = false;
@@ -179,8 +182,43 @@ class _HalfFumbleDetailScreenState
     });
   }
 
+  Future<bool> _checkMemoryBeforeSave() async {
+    final note = _note.text.trim();
+    if (note.isEmpty) return true;
+    if (!await NetworkGuard.ensureOnline()) return false;
+    setState(() => _validatingMemory = true);
+    try {
+      final result =
+          await ref.read(fumbleMemoryValidationServiceProvider).validate(note);
+      if (!mounted) return false;
+      setState(() {
+        _validatingMemory = false;
+        _memoryCheck = FumbleMemoryCheck(
+          memory: note,
+          place: result.place,
+          insideOutside: result.insideOutside,
+          firstTime: result.firstTime,
+          occasion: result.occasion,
+          context: result.context,
+        );
+      });
+      if (!_memoryCheck!.complete) {
+        showAppToast(AppConstant.memoryNotSaved, isError: true);
+        return false;
+      }
+      return true;
+    } on FumbleMemoryValidationException catch (e) {
+      if (!mounted) return false;
+      setState(() => _validatingMemory = false);
+      showAppToast(e.message, isError: true);
+      return false;
+    }
+  }
+
   Future<void> _onSave(HalfFumble half) async {
-    if (_saving) return;
+    if (_saving || _validatingMemory) return;
+    final ready = await _checkMemoryBeforeSave();
+    if (!ready || !mounted) return;
     if (!await NetworkGuard.ensureOnline()) return;
     final uid = ref.read(authServiceProvider).currentUser?.uid;
     if (uid == null) return;
@@ -200,7 +238,11 @@ class _HalfFumbleDetailScreenState
         _saving = false;
         _editingLocation = false;
       });
-      showAppToast(AppConstant.savedPermanentlyWithFumble);
+      showAppToast(
+        _note.text.trim().isEmpty
+            ? AppConstant.savedPermanentlyWithFumble
+            : AppConstant.memorySavedSuccess,
+      );
       ref.invalidate(halfFumblesProvider);
     } on HalfFumbleException catch (e) {
       if (!mounted) return;
@@ -446,7 +488,7 @@ class _HalfFumbleDetailScreenState
         ref.watch(currentUserProfileProvider).valueOrNull?.aiCoins ?? 0;
 
     return PopScope(
-      canPop: !_saving && !_sendingInvite && !_generatingImage,
+      canPop: !_saving && !_validatingMemory && !_sendingInvite && !_generatingImage,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         await _onBack();
@@ -523,7 +565,7 @@ class _HalfFumbleDetailScreenState
             final phone = phoneDisplay.isEmpty ? null : phoneDisplay;
             final aiImageUrl = _previewAiImageUrl ?? half.aiImageUrl;
             final heroUrl = aiImageUrl?.trim() ?? '';
-            final busy = _saving || _generatingImage;
+            final busy = _saving || _generatingImage || _validatingMemory;
             final canGenerateImage = _note.text.trim().isNotEmpty ||
                 (hasLocation &&
                     _location.text.trim() != AppConstant.enterFumbleLocation);
@@ -640,6 +682,8 @@ class _HalfFumbleDetailScreenState
                         (_previewAiImageUrl?.trim().isNotEmpty ?? false),
                     canSaveMemory: dirty && !busy,
                     memorySaved: !dirty && _note.text.trim().isNotEmpty,
+                    memoryCheck: _memoryCheck,
+                    isValidatingMemory: _validatingMemory,
                     isVoiceStarting: _voiceStarting,
                     onSaveMemoryTap:
                         dirty && !busy ? () => _onSave(half) : null,

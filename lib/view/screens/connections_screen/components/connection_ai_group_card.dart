@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:fumble/core/theme/colors.dart';
+import 'package:fumble/services/ai/fumble_memory_validation_service.dart';
 import 'package:fumble/utils/app_assets.dart';
 import 'package:fumble/utils/constant.dart';
 import 'package:fumble/utils/style.dart';
@@ -49,6 +50,8 @@ class ConnectionAiGroupCard extends StatelessWidget {
     this.onSaveMemoryTap,
     this.canSaveMemory = false,
     this.memorySaved = false,
+    this.memoryCheck,
+    this.isValidatingMemory = false,
     this.isVoiceStarting = false,
   });
 
@@ -89,6 +92,12 @@ class ConnectionAiGroupCard extends StatelessWidget {
 
   /// True after a successful save with no unsaved edits (shows Base44 status line).
   final bool memorySaved;
+
+  /// Last server check. Ticks show only while the note still matches [FumbleMemoryCheck.memory].
+  final FumbleMemoryCheck? memoryCheck;
+
+  /// True while Save the memory is waiting on the validation API.
+  final bool isValidatingMemory;
 
   /// True while mic permissions / STT init is in progress (spinner).
   final bool isVoiceStarting;
@@ -160,6 +169,8 @@ class ConnectionAiGroupCard extends StatelessWidget {
                 isListening: isListening,
                 isVoiceStarting: isVoiceStarting,
                 memorySaved: memorySaved,
+                memoryCheck: memoryCheck,
+                isValidatingMemory: isValidatingMemory,
                 onRecordTap: onRecordTap,
                 onSaveTap: onSaveMemoryTap,
                 canSave: canSaveMemory,
@@ -249,6 +260,8 @@ class _RecordMemoryPanel extends StatelessWidget {
     required this.isListening,
     this.isVoiceStarting = false,
     this.memorySaved = false,
+    this.memoryCheck,
+    this.isValidatingMemory = false,
     this.onRecordTap,
     this.onSaveTap,
     this.canSave = false,
@@ -259,6 +272,8 @@ class _RecordMemoryPanel extends StatelessWidget {
   final bool isListening;
   final bool isVoiceStarting;
   final bool memorySaved;
+  final FumbleMemoryCheck? memoryCheck;
+  final bool isValidatingMemory;
   final VoidCallback? onRecordTap;
   final VoidCallback? onSaveTap;
   final bool canSave;
@@ -271,11 +286,6 @@ class _RecordMemoryPanel extends StatelessWidget {
         .length;
   }
 
-  bool _hasAny(String text, List<String> needles) {
-    final lower = text.toLowerCase();
-    return needles.any(lower.contains);
-  }
-
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -283,35 +293,10 @@ class _RecordMemoryPanel extends StatelessWidget {
       builder: (context, _) {
         final text = noteController.text;
         final words = _wordCount(text);
-        final placeDone = words >= 2;
-        final insideDone = _hasAny(text, const [
-          'inside',
-          'outside',
-          'indoor',
-          'outdoor',
-          'indoors',
-          'outdoors',
-        ]);
-        final firstDone = _hasAny(text, const [
-          'first time',
-          'first meet',
-          'met before',
-          'already met',
-          'known',
-          'know each',
-        ]);
-        final occasionDone = _hasAny(text, const [
-          'party',
-          'event',
-          'wedding',
-          'conference',
-          'dinner',
-          'lunch',
-          'coffee',
-          'christmas',
-          'birthday',
-          'occasion',
-        ]);
+        final check = memoryCheck;
+        final matched = check != null && text.trim() == check.memory.trim()
+            ? check
+            : null;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -346,22 +331,32 @@ class _RecordMemoryPanel extends StatelessWidget {
                   8.height,
                   _MemoryChecklistRow(
                     label: AppConstant.memoryChecklistPlace,
-                    done: placeDone,
+                    mark: _markFor(matched?.place, checked: matched != null),
                   ),
                   6.height,
                   _MemoryChecklistRow(
                     label: AppConstant.memoryChecklistInsideOutside,
-                    done: insideDone,
+                    mark: _markFor(
+                      matched?.insideOutside,
+                      checked: matched != null,
+                    ),
                   ),
                   6.height,
                   _MemoryChecklistRow(
                     label: AppConstant.memoryChecklistFirstTime,
-                    done: firstDone,
+                    mark: _markFor(
+                      matched?.firstTime,
+                      checked: matched != null,
+                    ),
                   ),
                   6.height,
                   _MemoryChecklistRow(
                     label: AppConstant.memoryChecklistOccasion,
-                    done: occasionDone,
+                    mark: _markFor(
+                      matched?.occasion,
+                      checked: matched != null,
+                      optional: true,
+                    ),
                   ),
                   8.height,
                   Row(
@@ -433,30 +428,16 @@ class _RecordMemoryPanel extends StatelessWidget {
                   ),
                   8.height,
                   _FullWidthOutlineButton(
-                    label: isListening || isVoiceStarting
+                    label: isValidatingMemory
+                        ? AppConstant.checkingTheMemory
+                        : isListening || isVoiceStarting
                         ? AppConstant.readingItMemory
                         : AppConstant.saveTheMemory,
                     icon: AppIcons.autoAwesome,
-                    onTap: isListening || isVoiceStarting
+                    onTap: isListening || isVoiceStarting || isValidatingMemory
                         ? null
                         : (canSave ? onSaveTap : null),
                   ),
-                  if (memorySaved &&
-                      !isListening &&
-                      !isVoiceStarting &&
-                      text.trim().isNotEmpty) ...[
-                    10.height,
-                    AppConstant.memorySavedCoverageStatus(
-                      place: placeDone,
-                      insideOutside: insideDone,
-                      firstTime: firstDone,
-                    ).toText(
-                      color: const Color(0xFF34D399),
-                      fontSize: 12,
-                      fontWeight: AppStyle.w500,
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -468,24 +449,33 @@ class _RecordMemoryPanel extends StatelessWidget {
 }
 
 class _MemoryChecklistRow extends StatelessWidget {
-  const _MemoryChecklistRow({required this.label, required this.done});
+  const _MemoryChecklistRow({required this.label, required this.mark});
 
   final String label;
-  final bool done;
+  final _MemoryMark mark;
 
   @override
   Widget build(BuildContext context) {
-    // Base44: done = emerald; not done = border-white/15 + muted text
-    final border = done
+    final passed = mark == _MemoryMark.passed;
+    final missed = mark == _MemoryMark.missed;
+    final border = passed
         ? const Color(0xFF10B981).withValues(alpha: 0.60)
+        : missed
+        ? AppColors.error.withValues(alpha: 0.70)
         : AppColors.textPrimary.withValues(alpha: 0.15);
-    final bg = done
+    final bg = passed
         ? const Color(0xFF10B981).withValues(alpha: 0.10)
+        : missed
+        ? AppColors.error.withValues(alpha: 0.12)
         : AppColors.clear;
-    final check = done
+    final iconColor = passed
         ? const Color(0xFF34D399)
+        : missed
+        ? AppColors.error
         : AppColors.textPrimary.withValues(alpha: 0.20);
-    final labelColor = done ? AppColors.textPrimary : AppColors.textSecondary;
+    final labelColor = passed || missed
+        ? AppColors.textPrimary
+        : AppColors.textSecondary;
 
     return Container(
       width: double.infinity,
@@ -497,7 +487,11 @@ class _MemoryChecklistRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.check_rounded, size: 12, color: check),
+          Icon(
+            missed ? Icons.close_rounded : Icons.check_rounded,
+            size: 12,
+            color: iconColor,
+          ),
           6.width,
           Expanded(
             child: label.toText(
@@ -513,6 +507,18 @@ class _MemoryChecklistRow extends StatelessWidget {
       ),
     );
   }
+}
+
+enum _MemoryMark { waiting, passed, missed }
+
+_MemoryMark _markFor(
+  bool? value, {
+  required bool checked,
+  bool optional = false,
+}) {
+  if (!checked || value == null) return _MemoryMark.waiting;
+  if (value) return _MemoryMark.passed;
+  return optional ? _MemoryMark.waiting : _MemoryMark.missed;
 }
 
 class _AiGenerationPanel extends StatelessWidget {

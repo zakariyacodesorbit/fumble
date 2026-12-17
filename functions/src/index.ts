@@ -28,6 +28,7 @@ export {
 export { generatePlaygroundAiVideo } from "./aiPlaygroundVideo";
 export { seedCatalogPresets } from "./seedCatalogPresets";
 export { cloneVoiceTemplate } from "./aiVoiceClone";
+export { validateFumbleMemory } from "./validateFumbleMemory";
 
 const db = admin.firestore();
 

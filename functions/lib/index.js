@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reportUser = exports.acceptHalfFumble = exports.rotateFumbleCode = exports.completeFumble = exports.resolveFumble = exports.cloneVoiceTemplate = exports.seedCatalogPresets = exports.generatePlaygroundAiVideo = exports.generateWait2PresetAiVideo = exports.generateWait2AiVideo = exports.generateWait2AiImage = exports.generateMakeMyPictureAi = exports.generateHalfFumbleAiImageMemory = exports.getAiVideoGenerationStatus = exports.generateAiVideoMemory = exports.getAiImageGenerationStatus = exports.lockAiImageMemory = exports.generateAiImageMemory = void 0;
+exports.reportUser = exports.acceptHalfFumble = exports.rotateFumbleCode = exports.completeFumble = exports.resolveFumble = exports.validateFumbleMemory = exports.cloneVoiceTemplate = exports.seedCatalogPresets = exports.generatePlaygroundAiVideo = exports.generateWait2PresetAiVideo = exports.generateWait2AiVideo = exports.generateWait2AiImage = exports.generateMakeMyPictureAi = exports.generateHalfFumbleAiImageMemory = exports.getAiVideoGenerationStatus = exports.generateAiVideoMemory = exports.getAiImageGenerationStatus = exports.lockAiImageMemory = exports.generateAiImageMemory = void 0;
 const admin = __importStar(require("firebase-admin"));
 const https_1 = require("firebase-functions/v2/https");
 const v2_1 = require("firebase-functions/v2");
@@ -62,6 +62,8 @@ var seedCatalogPresets_1 = require("./seedCatalogPresets");
 Object.defineProperty(exports, "seedCatalogPresets", { enumerable: true, get: function () { return seedCatalogPresets_1.seedCatalogPresets; } });
 var aiVoiceClone_1 = require("./aiVoiceClone");
 Object.defineProperty(exports, "cloneVoiceTemplate", { enumerable: true, get: function () { return aiVoiceClone_1.cloneVoiceTemplate; } });
+var validateFumbleMemory_1 = require("./validateFumbleMemory");
+Object.defineProperty(exports, "validateFumbleMemory", { enumerable: true, get: function () { return validateFumbleMemory_1.validateFumbleMemory; } });
 const db = admin.firestore();
 function requireAuth(request) {
     if (!request.auth?.uid) {

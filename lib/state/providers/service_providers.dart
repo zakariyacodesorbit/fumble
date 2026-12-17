@@ -33,6 +33,7 @@ import '../../services/offline/offline_fumble_queue.dart';
 import '../../services/speech/voice_memory_service.dart';
 import '../../services/speech/voice_template_service.dart';
 import '../../services/ai/ai_image_memory_service.dart';
+import '../../services/ai/fumble_memory_validation_service.dart';
 import '../../services/ai/ai_video_memory_service.dart';
 import '../../services/ai/half_fumble_ai_image_service.dart';
 import '../../services/ai/make_my_picture_ai_service.dart';
@@ -46,6 +47,11 @@ import '../../services/storage/wait2_media_service.dart';
 
 final aiImageMemoryServiceProvider = Provider<AiImageMemoryService>((ref) {
   return AiImageMemoryService();
+});
+
+final fumbleMemoryValidationServiceProvider =
+    Provider<FumbleMemoryValidationService>((ref) {
+  return FumbleMemoryValidationService();
 });
 
 final aiVideoMemoryServiceProvider = Provider<AiVideoMemoryService>((ref) {
