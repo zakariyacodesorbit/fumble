@@ -41,8 +41,63 @@ service cloud.firestore {
         || exists(/databases/$(database)/documents/users/$(uidB)/blocks/$(uidA));
     }
 
+    function profilePhoneClaimOk() {
+      let phone = request.resource.data.keys().hasAny(['phone'])
+          && request.resource.data.phone is string
+        ? request.resource.data.phone
+        : '';
+      let previous = resource.data.keys().hasAny(['phone'])
+          && resource.data.phone is string
+        ? resource.data.phone
+        : '';
+      let digits = phone.replace('\\+', '');
+      return phone == previous
+        || phone.size() == 0
+        || (
+          phone.matches('\\+[0-9]{7,15}')
+          && exists(/databases/$(database)/documents/phoneClaims/$(digits))
+          && get(/databases/$(database)/documents/phoneClaims/$(digits)).data.uid
+              == request.auth.uid
+        );
+    }
+
     function hasBlockedEmail(ownerUid, email) {
       return exists(/databases/$(database)/documents/users/$(ownerUid)/blockedEmails/$(email));
+    }
+
+    function profilePhone() {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return exists(userPath)
+        && get(userPath).data.keys().hasAny(['phone'])
+        && get(userPath).data.phone is string
+        ? get(userPath).data.phone
+        : '';
+    }
+
+    function inviteEmailMatches(email) {
+      return isEmailVerified()
+        && email is string
+        && email.size() > 0
+        && email == authEmail();
+    }
+
+    function invitePhoneMatches(phone) {
+      return isEmailVerified()
+        && phone is string
+        && phone.size() > 0
+        && phone == profilePhone();
+    }
+
+    function storedPhone(data) {
+      return data.keys().hasAny(['normalizedPhone'])
+        && data.normalizedPhone is string
+        && data.normalizedPhone.size() > 0
+        ? data.normalizedPhone
+        : (
+          data.keys().hasAny(['phone']) && data.phone is string
+            ? data.phone
+            : ''
+        );
     }
 
     // AI image/video lock fields are Functions/Admin-only.
@@ -109,6 +164,7 @@ service cloud.firestore {
       // or manipulate AI coin balance (Functions/Admin only).
       allow update: if isOwner(userId)
         && request.resource.data.email == resource.data.email
+        && profilePhoneClaimOk()
         && !request.resource.data.diff(resource.data).affectedKeys()
             .hasAny([
               'email',
@@ -182,11 +238,14 @@ service cloud.firestore {
               ]);
 
         // Invitee may finalize conversion onto the inviter's half-fumble doc.
+        // Match is the invited email or the phone saved on the invitee's profile.
         allow update: if isSignedIn()
-          && isEmailVerified()
           && request.resource.data.connectedUserId == request.auth.uid
           && request.resource.data.status == 'fumbled'
-          && resource.data.normalizedEmail == authEmail()
+          && (
+            inviteEmailMatches(resource.data.normalizedEmail)
+            || invitePhoneMatches(storedPhone(resource.data))
+          )
           && !isBlockedEitherWay(userId, request.auth.uid)
           && !request.resource.data.diff(resource.data).affectedKeys()
               .hasAny([
@@ -247,6 +306,12 @@ service cloud.firestore {
       }
     }
 
+    // One profile phone per account. Clients cannot write this index.
+    match /phoneClaims/{phoneId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
     // Public fumble identity cards used for QR resolve.
     match /fumbleCodes/{code} {
       allow read: if isSignedIn();
@@ -264,28 +329,40 @@ service cloud.firestore {
     }
 
     // Half Fumble invitations — token hash never grants access alone.
+    // Email or phone is the match key. WhatsApp is not stored as one.
     match /invitations/{invitationId} {
       allow create: if isSignedIn()
         && request.resource.data.inviterUserId == request.auth.uid
         && request.resource.data.normalizedEmail is string
+        && request.resource.data.normalizedPhone is string
+        && (
+          request.resource.data.normalizedEmail.size() > 0
+          || request.resource.data.normalizedPhone.size() > 0
+        )
         && request.resource.data.tokenHash is string
         && request.resource.data.halfFumbleId is string
-        && !hasBlockedEmail(
-          request.auth.uid,
-          request.resource.data.normalizedEmail
+        && (
+          request.resource.data.normalizedEmail.size() == 0
+          || !hasBlockedEmail(
+            request.auth.uid,
+            request.resource.data.normalizedEmail
+          )
         );
 
-      // Invitee may see/act only after verifying ownership of invited email.
+      // Invitee may see/act after verifying the invited email or phone.
       allow read: if isSignedIn() && (
         resource.data.inviterUserId == request.auth.uid ||
-        (isEmailVerified() && resource.data.normalizedEmail == authEmail())
+        inviteEmailMatches(resource.data.normalizedEmail) ||
+        invitePhoneMatches(storedPhone(resource.data))
       );
 
       allow update: if isSignedIn() && (
         resource.data.inviterUserId == request.auth.uid ||
         (
-          isEmailVerified()
-          && resource.data.normalizedEmail == authEmail()
+          (
+            inviteEmailMatches(resource.data.normalizedEmail)
+            || invitePhoneMatches(storedPhone(resource.data))
+          )
           && (
             request.resource.data.status == 'pendingAcceptance' ||
             request.resource.data.status == 'declined' ||

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:fumble/core/navigation/app_routes.dart';
 import 'package:fumble/core/navigation/router_navigator.dart';
 import 'package:fumble/data/models/user_profile.dart';
+import 'package:fumble/data/repositories/user_repository.dart';
 import 'package:fumble/state/providers/app_providers.dart';
 import 'package:fumble/utils/constant.dart';
 import 'package:fumble/utils/focus_utils.dart';
@@ -146,6 +147,9 @@ abstract final class ProfileActions {
             shareEmail: profile.shareEmail,
           );
       return true;
+    } on PhoneAlreadyUsedException {
+      showAppToast(AppConstant.phoneAlreadyUsed, isError: true);
+      return false;
     } finally {
       hideLoadingDialog();
     }

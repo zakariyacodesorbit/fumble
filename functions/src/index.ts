@@ -29,6 +29,7 @@ export { generatePlaygroundAiVideo } from "./aiPlaygroundVideo";
 export { seedCatalogPresets } from "./seedCatalogPresets";
 export { cloneVoiceTemplate } from "./aiVoiceClone";
 export { validateFumbleMemory } from "./validateFumbleMemory";
+export { claimProfilePhone } from "./claimProfilePhone";
 
 const db = admin.firestore();
 
@@ -37,6 +38,11 @@ function requireAuth(request: { auth?: { uid: string } }): string {
     throw new HttpsError("unauthenticated", "Authentication required.");
   }
   return request.auth.uid;
+}
+
+function normalizeMatchPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  return digits ? `+${digits}` : "";
 }
 
 function newfumbleCode(): string {
@@ -336,10 +342,25 @@ export const acceptHalfFumble = onCall(
     }
 
     const normalized = String(user.email).trim().toLowerCase();
-    if (normalized !== String(invite.normalizedEmail || "").toLowerCase()) {
+    const profileSnap = await db.collection("users").doc(uid).get();
+    const profilePhone = normalizeMatchPhone(
+      String(profileSnap.data()?.phone ?? "")
+    );
+    const invitedEmail = String(invite.normalizedEmail || "")
+      .trim()
+      .toLowerCase();
+    const invitedPhone = normalizeMatchPhone(
+      String(invite.normalizedPhone || "")
+    );
+    const emailHit = invitedEmail.length > 0 && normalized === invitedEmail;
+    const phoneHit =
+      invitedPhone.length > 0 &&
+      profilePhone.length > 0 &&
+      profilePhone === invitedPhone;
+    if (!emailHit && !phoneHit) {
       throw new HttpsError(
         "failed-precondition",
-        "Sign in with the invited email address."
+        "Sign in with the invited email, or add the invited phone number."
       );
     }
 

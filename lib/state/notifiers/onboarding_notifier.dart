@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:fumble/core/navigation/app_nav_index.dart';
 import 'package:fumble/core/navigation/app_routes.dart';
 import 'package:fumble/core/navigation/onboarding_gate.dart';
 import 'package:fumble/core/navigation/router_navigator.dart';
@@ -11,6 +12,7 @@ import 'package:fumble/data/models/user_profile.dart';
 import 'package:fumble/data/repositories/user_repository.dart';
 import 'package:fumble/services/auth/auth_service.dart';
 import 'package:fumble/services/storage/profile_photo_service.dart';
+import 'package:fumble/state/notifiers/bottom_navigation_notifier.dart';
 import 'package:fumble/state/providers/service_providers.dart';
 import 'package:fumble/utils/app_avatars.dart';
 import 'package:fumble/utils/constant.dart';
@@ -83,12 +85,16 @@ class OnboardingNotifier extends Notifier<OnboardingState> {
     );
   }
 
-  Future<void> navigateAfterAuth() async {
+  Future<void> navigateAfterAuth({bool openMyFumble = false}) async {
     reset();
     // Close IME before tearing down auth TextFields — avoids keyboard flash
     // on onboarding/home during pushAndClearAll.
     await unfocusKeyboard(saveAutofill: true);
-    pushAndClearAll(await resolveRoute());
+    final route = await resolveRoute();
+    if (openMyFumble && route == AppRoutes.main) {
+      ref.read(bottomNavProvider.notifier).setIndex(AppNavIndex.myfumble);
+    }
+    pushAndClearAll(route);
   }
 
   Future<void> showPhotoSheet(BuildContext context) async {
@@ -203,7 +209,14 @@ class OnboardingNotifier extends Notifier<OnboardingState> {
       state = state.copyWith(isSaving: false);
       // Close IME before tearing down onboarding TextFields.
       await unfocusKeyboard();
+      if (next == AppRoutes.main) {
+        ref.read(bottomNavProvider.notifier).setIndex(AppNavIndex.myfumble);
+      }
       pushAndClearAll(next);
+    } on PhoneAlreadyUsedException {
+      hideLoadingDialog();
+      state = state.copyWith(isSaving: false);
+      showAppToast(AppConstant.phoneAlreadyUsed, isError: true);
     } catch (e) {
       hideLoadingDialog();
       state = state.copyWith(isSaving: false);

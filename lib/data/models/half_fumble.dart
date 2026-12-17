@@ -213,6 +213,13 @@ class HalfFumble {
   }
 
   static String normalizeEmail(String email) => email.trim().toLowerCase();
+
+  /// `+` plus digits, so `+1 202-555-0143` and `+12025550143` match.
+  static String normalizePhone(String phone) {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return '';
+    return '+$digits';
+  }
 }
 
 /// Public invitation document used to resolve / accept Half Fumbles.
@@ -224,6 +231,8 @@ class HalfFumbleInvitation {
     this.inviterPhotoUrl,
     required this.invitedEmail,
     required this.normalizedEmail,
+    this.invitedPhone = '',
+    this.normalizedPhone = '',
     required this.tokenHash,
     required this.halfFumbleId,
     required this.status,
@@ -242,6 +251,8 @@ class HalfFumbleInvitation {
   final String? inviterPhotoUrl;
   final String invitedEmail;
   final String normalizedEmail;
+  final String invitedPhone;
+  final String normalizedPhone;
   final String tokenHash;
   final String halfFumbleId;
   final HalfFumbleStatus status;
@@ -261,6 +272,20 @@ class HalfFumbleInvitation {
       (status == HalfFumbleStatus.invitationSent ||
           status == HalfFumbleStatus.pendingAcceptance);
 
+  /// True when the signed-in account owns the invited email or phone.
+  /// WhatsApp is ignored. A stored field that does not match does not block
+  /// the other field: email or phone is enough.
+  bool matchesAccount({required String email, required String phone}) {
+    final mail = HalfFumble.normalizeEmail(email);
+    final number = HalfFumble.normalizePhone(phone);
+    final emailHit =
+        normalizedEmail.isNotEmpty && mail.isNotEmpty && mail == normalizedEmail;
+    final phoneHit = normalizedPhone.isNotEmpty &&
+        number.isNotEmpty &&
+        number == normalizedPhone;
+    return emailHit || phoneHit;
+  }
+
   factory HalfFumbleInvitation.fromMap(String id, Map<String, dynamic> data) {
     return HalfFumbleInvitation(
       id: id,
@@ -269,6 +294,9 @@ class HalfFumbleInvitation {
       inviterPhotoUrl: data['inviterPhotoUrl'] as String?,
       invitedEmail: (data['invitedEmail'] as String?)?.trim() ?? '',
       normalizedEmail: (data['normalizedEmail'] as String?)?.trim() ?? '',
+      invitedPhone: (data['invitedPhone'] as String?)?.trim() ?? '',
+      normalizedPhone: (data['normalizedPhone'] as String?)?.trim() ??
+          HalfFumble.normalizePhone((data['phone'] as String?) ?? ''),
       tokenHash: (data['tokenHash'] as String?)?.trim() ?? '',
       halfFumbleId: (data['halfFumbleId'] as String?)?.trim() ?? '',
       status: HalfFumbleStatusX.fromFirestore(data['status'] as String?),

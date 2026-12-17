@@ -409,7 +409,7 @@ final halfFumblesProvider = StreamProvider<List<HalfFumble>>((ref) {
   return ref.watch(halfFumbleRepositoryProvider).watchHalfFumbles(auth.uid);
 });
 
-/// Inbound Half Fumble invitations for the signed-in user's verified email.
+/// Inbound Half Fumble invitations for the verified email or saved phone.
 final incomingInvitationsProvider =
     FutureProvider.autoDispose<List<HalfFumbleInvitation>>((ref) async {
   final auth = ref.watch(authServiceProvider);
@@ -418,10 +418,21 @@ final incomingInvitationsProvider =
   await auth.reloadUser();
   if (!auth.isEmailVerified) return const [];
   final email = (auth.currentUser?.email ?? '').trim();
-  if (email.isEmpty) return const [];
-  final invites = await ref
-      .read(halfFumbleRepositoryProvider)
-      .pendingInvitationsForEmail(HalfFumble.normalizeEmail(email));
+  final profile = ref.watch(currentUserProfileProvider).valueOrNull;
+  final phone = HalfFumble.normalizePhone(profile?.phone ?? '');
+  if (email.isEmpty && phone.isEmpty) return const [];
+  final repo = ref.read(halfFumbleRepositoryProvider);
+  final byEmail = email.isEmpty
+      ? const <HalfFumbleInvitation>[]
+      : await repo.pendingInvitationsForEmail(HalfFumble.normalizeEmail(email));
+  final byPhone = phone.isEmpty
+      ? const <HalfFumbleInvitation>[]
+      : await repo.pendingInvitationsForPhone(phone);
+  final seen = <String>{};
+  final invites = <HalfFumbleInvitation>[];
+  for (final invite in [...byEmail, ...byPhone]) {
+    if (seen.add(invite.id)) invites.add(invite);
+  }
   final uid = user.uid;
   final moderation = ref.read(moderationRepositoryProvider);
   final filtered = <HalfFumbleInvitation>[];

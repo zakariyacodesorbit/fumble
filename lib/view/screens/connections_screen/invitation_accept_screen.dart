@@ -91,13 +91,14 @@ class _InvitationAcceptScreenState
         return;
       }
 
-      final authEmail = HalfFumble.normalizeEmail(
-        auth.currentUser?.email ?? '',
-      );
-      if (authEmail.isEmpty || authEmail != invite.normalizedEmail) {
+      final profile = await ref.read(currentUserProfileProvider.future);
+      if (!invite.matchesAccount(
+        email: auth.currentUser?.email ?? '',
+        phone: profile?.phone ?? '',
+      )) {
         setState(() {
           _loading = false;
-          _error = AppConstant.halfFumbleEmailMismatch;
+          _error = AppConstant.halfFumbleContactMismatch;
         });
         return;
       }

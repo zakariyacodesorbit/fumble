@@ -273,6 +273,11 @@ class ProfileNotifier extends Notifier<ProfileEditState> {
             ? AppConstant.photoUpdated
             : AppConstant.profileUpdated,
       );
+    } on PhoneAlreadyUsedException {
+      unawaited(LocalPrefs.saveUserProfile(profile));
+      ref.read(shareVisibilityProvider.notifier).state = null;
+      state = state.copyWith(isSaving: false);
+      rethrow;
     } catch (e) {
       ref.read(shareVisibilityProvider.notifier).state = null;
       state = state.copyWith(isSaving: false);

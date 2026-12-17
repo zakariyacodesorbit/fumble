@@ -74,6 +74,29 @@ class HalfFumbleRepository {
     }
   }
 
+  Future<HalfFumble?> findActiveByPhone({
+    required String ownerUid,
+    required String normalizedPhone,
+  }) async {
+    if (normalizedPhone.isEmpty) return null;
+    try {
+      final snap = await _halfFumbles(ownerUid)
+          .where('phone', isEqualTo: normalizedPhone)
+          .limit(10)
+          .get();
+      for (final doc in snap.docs) {
+        final item = HalfFumble.fromMap(doc.id, doc.data());
+        if (item.status.isActive) return item;
+      }
+      return null;
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        throw HalfFumbleException(AppConstant.halfFumblePermissionDenied);
+      }
+      rethrow;
+    }
+  }
+
   Future<List<HalfFumbleInvitation>> pendingInvitationsForEmail(
     String normalizedEmail,
   ) async {
@@ -88,6 +111,32 @@ class HalfFumbleRepository {
         )
         .limit(20);
     // Prefer server so invites appear after relaunch / accept without stale cache.
+    QuerySnapshot<Map<String, dynamic>> snap;
+    try {
+      snap = await query.get(const GetOptions(source: Source.server));
+    } catch (_) {
+      snap = await query.get();
+    }
+    return snap.docs
+        .map((d) => HalfFumbleInvitation.fromMap(d.id, d.data()))
+        .where((i) => i.canAccept)
+        .toList();
+  }
+
+  Future<List<HalfFumbleInvitation>> pendingInvitationsForPhone(
+    String normalizedPhone,
+  ) async {
+    if (normalizedPhone.isEmpty) return const [];
+    final query = _invitations
+        .where('normalizedPhone', isEqualTo: normalizedPhone)
+        .where(
+          'status',
+          whereIn: [
+            HalfFumbleStatus.invitationSent.firestoreValue,
+            HalfFumbleStatus.pendingAcceptance.firestoreValue,
+          ],
+        )
+        .limit(20);
     QuerySnapshot<Map<String, dynamic>> snap;
     try {
       snap = await query.get(const GetOptions(source: Source.server));
@@ -130,14 +179,26 @@ class HalfFumbleRepository {
     File? localPhoto,
   }) async {
     final normalized = HalfFumble.normalizeEmail(email);
+    final normalizedPhone = HalfFumble.normalizePhone(phone);
     if (name.trim().isEmpty) {
       throw HalfFumbleException(AppConstant.nameRequired);
     }
-    if (!_isValidEmail(normalized)) {
+    if (normalized.isEmpty && normalizedPhone.isEmpty) {
+      throw HalfFumbleException(AppConstant.inviteeContactRequired);
+    }
+    if (normalized.isNotEmpty && !_isValidEmail(normalized)) {
       throw HalfFumbleException(AppConstant.emailInvalid);
     }
-    if (normalized == HalfFumble.normalizeEmail(inviter.email)) {
+    if (normalized.isNotEmpty &&
+        normalized == HalfFumble.normalizeEmail(inviter.email)) {
       throw HalfFumbleException(AppConstant.halfFumbleCannotInviteSelf);
+    }
+    if (normalizedPhone.isNotEmpty &&
+        normalizedPhone == HalfFumble.normalizePhone(inviter.phone ?? '')) {
+      throw HalfFumbleException(AppConstant.halfFumbleCannotInviteSelf);
+    }
+    if (normalizedPhone.isNotEmpty && normalizedPhone.length < 8) {
+      throw HalfFumbleException(AppConstant.phoneInvalid);
     }
 
     final ownerUid = FirebaseAuth.instance.currentUser?.uid ?? inviter.uid;
@@ -145,35 +206,45 @@ class HalfFumbleRepository {
       throw HalfFumbleException(AppConstant.authPleaseLogIn);
     }
 
-    // Blocked-email gate (also enforced by blockedEmails rules).
-    final blockedEmail = await _db
-        .collection('users')
-        .doc(ownerUid)
-        .collection('blockedEmails')
-        .doc(normalized)
-        .get();
-    if (blockedEmail.exists) {
-      throw HalfFumbleException(AppConstant.blockedSendInvitation);
+    if (normalized.isNotEmpty) {
+      final blockedEmail = await _db
+          .collection('users')
+          .doc(ownerUid)
+          .collection('blockedEmails')
+          .doc(normalized)
+          .get();
+      if (blockedEmail.exists) {
+        throw HalfFumbleException(AppConstant.blockedSendInvitation);
+      }
+
+      final existing = await findActiveByEmail(
+        ownerUid: ownerUid,
+        normalizedEmail: normalized,
+      );
+      if (existing != null) {
+        throw HalfFumbleException(AppConstant.halfFumbleAlreadyInvited);
+      }
+
+      final connections = await _db
+          .collection('users')
+          .doc(ownerUid)
+          .collection('connections')
+          .where('email', isEqualTo: normalized)
+          .limit(1)
+          .get();
+      if (connections.docs.isNotEmpty) {
+        throw HalfFumbleException(AppConstant.halfFumbleAlreadyConnected);
+      }
     }
 
-    final existing = await findActiveByEmail(
-      ownerUid: ownerUid,
-      normalizedEmail: normalized,
-    );
-    if (existing != null) {
-      throw HalfFumbleException(AppConstant.halfFumbleAlreadyInvited);
-    }
-
-    // Block if already fully connected via email match on connections (best-effort).
-    final connections = await _db
-        .collection('users')
-        .doc(ownerUid)
-        .collection('connections')
-        .where('email', isEqualTo: normalized)
-        .limit(1)
-        .get();
-    if (connections.docs.isNotEmpty) {
-      throw HalfFumbleException(AppConstant.halfFumbleAlreadyConnected);
+    if (normalizedPhone.isNotEmpty) {
+      final existingPhone = await findActiveByPhone(
+        ownerUid: ownerUid,
+        normalizedPhone: normalizedPhone,
+      );
+      if (existingPhone != null) {
+        throw HalfFumbleException(AppConstant.halfFumbleAlreadyInvited);
+      }
     }
 
     final halfId = _uuid.v4();
@@ -197,7 +268,7 @@ class HalfFumbleRepository {
       name: name.trim(),
       email: email.trim(),
       normalizedEmail: normalized,
-      phone: phone.trim(),
+      phone: normalizedPhone.isEmpty ? phone.trim() : normalizedPhone,
       whatsApp: whatsApp.trim(),
       photoUrl: photoUrl,
       meetingLocation: meetingLocation?.trim().isEmpty == true
@@ -222,6 +293,8 @@ class HalfFumbleRepository {
       'inviterPhotoUrl': inviter.photoUrl,
       'invitedEmail': email.trim(),
       'normalizedEmail': normalized,
+      'invitedPhone': normalizedPhone,
+      'normalizedPhone': normalizedPhone,
       'tokenHash': tokenHash,
       'halfFumbleId': halfId,
       'status': HalfFumbleStatus.invitationSent.firestoreValue,
@@ -261,13 +334,15 @@ class HalfFumbleRepository {
       throw HalfFumbleException(AppConstant.halfFumbleInviteExpired);
     }
 
-    final blockedEmail = await _db
-        .collection('users')
-        .doc(inviter.uid)
-        .collection('blockedEmails')
-        .doc(halfFumble.normalizedEmail)
-        .get();
-    if (blockedEmail.exists) {
+    final blockedEmail = halfFumble.normalizedEmail.isEmpty
+        ? null
+        : await _db
+            .collection('users')
+            .doc(inviter.uid)
+            .collection('blockedEmails')
+            .doc(halfFumble.normalizedEmail)
+            .get();
+    if (blockedEmail != null && blockedEmail.exists) {
       throw HalfFumbleException(AppConstant.blockedResendInvitation);
     }
 
@@ -289,6 +364,8 @@ class HalfFumbleRepository {
       'inviterPhotoUrl': inviter.photoUrl,
       'invitedEmail': halfFumble.email,
       'normalizedEmail': halfFumble.normalizedEmail,
+      'invitedPhone': HalfFumble.normalizePhone(halfFumble.phone),
+      'normalizedPhone': HalfFumble.normalizePhone(halfFumble.phone),
       'tokenHash': tokenHash,
       'halfFumbleId': halfFumble.id,
       'status': HalfFumbleStatus.invitationSent.firestoreValue,
@@ -409,11 +486,11 @@ class HalfFumbleRepository {
       );
     }
 
-    final normalized = HalfFumble.normalizeEmail(
-      authUser.email ?? acceptor.email,
-    );
-    if (normalized != invitation.normalizedEmail) {
-      throw HalfFumbleException(AppConstant.halfFumbleEmailMismatch);
+    if (!invitation.matchesAccount(
+      email: authUser.email ?? acceptor.email,
+      phone: acceptor.phone ?? '',
+    )) {
+      throw HalfFumbleException(AppConstant.halfFumbleContactMismatch);
     }
     if (acceptor.uid == invitation.inviterUserId) {
       throw HalfFumbleException(AppConstant.halfFumbleCannotInviteSelf);
@@ -568,11 +645,11 @@ class HalfFumbleRepository {
     if (token.isNotEmpty && _hashToken(token) != invitation.tokenHash) {
       throw HalfFumbleException(AppConstant.halfFumbleInviteInvalid);
     }
-    final normalized = HalfFumble.normalizeEmail(
-      authUser.email ?? acceptor.email,
-    );
-    if (normalized != invitation.normalizedEmail) {
-      throw HalfFumbleException(AppConstant.halfFumbleEmailMismatch);
+    if (!invitation.matchesAccount(
+      email: authUser.email ?? acceptor.email,
+      phone: acceptor.phone ?? '',
+    )) {
+      throw HalfFumbleException(AppConstant.halfFumbleContactMismatch);
     }
 
     final batch = _db.batch();

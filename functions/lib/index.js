@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reportUser = exports.acceptHalfFumble = exports.rotateFumbleCode = exports.completeFumble = exports.resolveFumble = exports.validateFumbleMemory = exports.cloneVoiceTemplate = exports.seedCatalogPresets = exports.generatePlaygroundAiVideo = exports.generateWait2PresetAiVideo = exports.generateWait2AiVideo = exports.generateWait2AiImage = exports.generateMakeMyPictureAi = exports.generateHalfFumbleAiImageMemory = exports.getAiVideoGenerationStatus = exports.generateAiVideoMemory = exports.getAiImageGenerationStatus = exports.lockAiImageMemory = exports.generateAiImageMemory = void 0;
+exports.reportUser = exports.acceptHalfFumble = exports.rotateFumbleCode = exports.completeFumble = exports.resolveFumble = exports.claimProfilePhone = exports.validateFumbleMemory = exports.cloneVoiceTemplate = exports.seedCatalogPresets = exports.generatePlaygroundAiVideo = exports.generateWait2PresetAiVideo = exports.generateWait2AiVideo = exports.generateWait2AiImage = exports.generateMakeMyPictureAi = exports.generateHalfFumbleAiImageMemory = exports.getAiVideoGenerationStatus = exports.generateAiVideoMemory = exports.getAiImageGenerationStatus = exports.lockAiImageMemory = exports.generateAiImageMemory = void 0;
 const admin = __importStar(require("firebase-admin"));
 const https_1 = require("firebase-functions/v2/https");
 const v2_1 = require("firebase-functions/v2");
@@ -64,12 +64,18 @@ var aiVoiceClone_1 = require("./aiVoiceClone");
 Object.defineProperty(exports, "cloneVoiceTemplate", { enumerable: true, get: function () { return aiVoiceClone_1.cloneVoiceTemplate; } });
 var validateFumbleMemory_1 = require("./validateFumbleMemory");
 Object.defineProperty(exports, "validateFumbleMemory", { enumerable: true, get: function () { return validateFumbleMemory_1.validateFumbleMemory; } });
+var claimProfilePhone_1 = require("./claimProfilePhone");
+Object.defineProperty(exports, "claimProfilePhone", { enumerable: true, get: function () { return claimProfilePhone_1.claimProfilePhone; } });
 const db = admin.firestore();
 function requireAuth(request) {
     if (!request.auth?.uid) {
         throw new https_1.HttpsError("unauthenticated", "Authentication required.");
     }
     return request.auth.uid;
+}
+function normalizeMatchPhone(raw) {
+    const digits = raw.replace(/\D/g, "");
+    return digits ? `+${digits}` : "";
 }
 function newfumbleCode() {
     return (0, crypto_1.randomBytes)(6).toString("hex").toUpperCase();
@@ -307,8 +313,18 @@ exports.acceptHalfFumble = (0, https_1.onCall)({
         throw new https_1.HttpsError("permission-denied", "Invalid invitation token.");
     }
     const normalized = String(user.email).trim().toLowerCase();
-    if (normalized !== String(invite.normalizedEmail || "").toLowerCase()) {
-        throw new https_1.HttpsError("failed-precondition", "Sign in with the invited email address.");
+    const profileSnap = await db.collection("users").doc(uid).get();
+    const profilePhone = normalizeMatchPhone(String(profileSnap.data()?.phone ?? ""));
+    const invitedEmail = String(invite.normalizedEmail || "")
+        .trim()
+        .toLowerCase();
+    const invitedPhone = normalizeMatchPhone(String(invite.normalizedPhone || ""));
+    const emailHit = invitedEmail.length > 0 && normalized === invitedEmail;
+    const phoneHit = invitedPhone.length > 0 &&
+        profilePhone.length > 0 &&
+        profilePhone === invitedPhone;
+    if (!emailHit && !phoneHit) {
+        throw new https_1.HttpsError("failed-precondition", "Sign in with the invited email, or add the invited phone number.");
     }
     const status = String(invite.status || "");
     if (status === "fumbled") {

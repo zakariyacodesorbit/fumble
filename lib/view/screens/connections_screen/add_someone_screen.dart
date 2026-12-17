@@ -72,6 +72,7 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
     _applyPrefill(widget.args);
     _name.addListener(_onRequiredChanged);
     _email.addListener(_onRequiredChanged);
+    _phone.addListener(_onRequiredChanged);
   }
 
   void _applyPrefill(AddSomeoneArgs? args) {
@@ -126,6 +127,7 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
   void dispose() {
     _name.removeListener(_onRequiredChanged);
     _email.removeListener(_onRequiredChanged);
+    _phone.removeListener(_onRequiredChanged);
     _name.dispose();
     _email.dispose();
     _phone.dispose();
@@ -135,7 +137,10 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
   }
 
   bool get _canSubmit {
-    return _name.text.trim().isNotEmpty && _email.text.trim().isNotEmpty;
+    final hasName = _name.text.trim().isNotEmpty;
+    final hasEmail = _email.text.trim().isNotEmpty;
+    final hasPhone = _phone.text.trim().isNotEmpty;
+    return hasName && (hasEmail || hasPhone);
   }
 
   String _fullPhone(GlobalKey<PhoneCountryFieldState> key, String dial) {
@@ -165,16 +170,15 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
       showAppToast(AppConstant.inviteeNameRequired, isError: true);
       return false;
     }
-    if (email.isEmpty) {
-      showAppToast(AppConstant.inviteeEmailRequired, isError: true);
+    final phoneNational = _phone.text.trim();
+    if (email.isEmpty && phoneNational.isEmpty) {
+      showAppToast(AppConstant.inviteeContactRequired, isError: true);
       return false;
     }
-    if (!_isValidInviteEmail(email)) {
+    if (email.isNotEmpty && !_isValidInviteEmail(email)) {
       showAppToast(AppConstant.inviteeEmailInvalid, isError: true);
       return false;
     }
-
-    final phoneNational = _phone.text.trim();
     if (phoneNational.isNotEmpty &&
         !PhoneCountryField.isValidNational(phoneNational)) {
       showAppToast(AppConstant.phoneInvalid, isError: true);
@@ -206,13 +210,17 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
     final whatsApp = _fullPhone(_whatsAppKey, _waDial);
     final normalizedEmail = HalfFumble.normalizeEmail(_email.text);
 
-    // Block check before location / invite writes.
-    final blockedEmail = await ref
-        .read(moderationRepositoryProvider)
-        .hasBlockedEmail(ownerUid: profile.uid, normalizedEmail: normalizedEmail);
-    if (blockedEmail) {
-      showAppToast(AppConstant.blockedSendInvitation, isError: true);
-      return;
+    if (normalizedEmail.isNotEmpty) {
+      final blockedEmail = await ref
+          .read(moderationRepositoryProvider)
+          .hasBlockedEmail(
+            ownerUid: profile.uid,
+            normalizedEmail: normalizedEmail,
+          );
+      if (blockedEmail) {
+        showAppToast(AppConstant.blockedSendInvitation, isError: true);
+        return;
+      }
     }
 
     setState(() => _saving = true);
@@ -301,7 +309,7 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
                       ),
                       14.height,
                       _field(
-                        AppConstant.emailAddressLabel,
+                        AppConstant.emailOrPhoneLabel,
                         _EditBox(
                           controller: _email,
                           hint: AppConstant.emailHint,
@@ -311,7 +319,7 @@ class _AddSomeoneScreenState extends ConsumerState<AddSomeoneScreen> {
                       ),
                       14.height,
                       _field(
-                        AppConstant.phoneNumberLabel,
+                        AppConstant.phoneOrEmailLabel,
                         PhoneCountryField(
                           key: _phoneKey,
                           controller: _phone,

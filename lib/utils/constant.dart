@@ -586,7 +586,7 @@ abstract final class AppConstant {
       'Fumble someone to save the moment here.';
   static const String addSomeone = 'Add Someone';
   static const String addSomeoneSubtitle =
-      'Invite someone who is not on Fumble yet. Send them an invite, when they join and verify, you will connect from Half Fumble.';
+      'Invite someone who is not on Fumble yet. Enter their email or phone number — one is required. WhatsApp is only a contact detail.';
   static const String importPhoneContacts = 'Import phone contacts';
   static const String importPhoneContactsSubtitle =
       'Bring in numbers from your phone so they land in Half Fumble.';
@@ -618,6 +618,8 @@ abstract final class AppConstant {
   static const String personalNoteLabel = 'Personal note';
   static const String fullNameLabel = 'Full name';
   static const String emailAddressLabel = 'Email address';
+  static const String emailOrPhoneLabel = 'Email address (or phone)';
+  static const String phoneOrEmailLabel = 'Phone number (or email)';
   static const String halfFumblePermissionDenied =
       'Couldn\'t save invitation (Firestore permission). Deploy the latest rules for project fumble-2026.';
   static const String halfFumbleInviteShared =
@@ -634,7 +636,7 @@ abstract final class AppConstant {
       'Couldn\'t open WhatsApp. Try Share elsewhere.';
   static const String halfFumbleInviteRevoked = 'Invitation cancelled';
   static const String halfFumbleAlreadyInvited =
-      'You already have an open Half Fumble for this email.';
+      'You already have an open Half Fumble for this email or phone.';
   static const String halfFumbleAlreadyConnected =
       'You\'re already connected with this email.';
   static const String halfFumbleCannotInviteSelf =
@@ -668,15 +670,24 @@ abstract final class AppConstant {
   static const String fumbledOn = 'Fumbled';
 
   static String halfFumbleShareMessage({
-    required String invitedEmail,
     required String storeUrl,
-  }) =>
-      'Hey! I\'ve added you on Fumble. Join me so we can connect and keep our '
-      'memories together.\n\n'
-      '1) Download Fumble (if you don\'t have it):\n$storeUrl\n\n'
-      '2) Sign up with this email (required): $invitedEmail\n\n'
-      '3) Verify your email, then log in — open Connections → Half Fumble to review invitations.\n\n'
-      'Already have Fumble? Open the app and connect.';
+    String invitedEmail = '',
+    String invitedPhone = '',
+  }) {
+    final email = invitedEmail.trim();
+    final phone = invitedPhone.trim();
+    final match = [
+      if (email.isNotEmpty) 'Sign up and verify this email: $email',
+      if (phone.isNotEmpty) 'Add this phone number on your Fumble profile: $phone',
+    ].join('\n');
+    return 'Hey! I\'ve added you on Fumble. Join me so we can connect and keep our '
+        'memories together.\n\n'
+        '1) Download Fumble (if you don\'t have it):\n$storeUrl\n\n'
+        '2) $match\n\n'
+        '3) Verify your email, then log in — open Connections → Half Fumble to review invitations.\n\n'
+        'The invite matches that email or phone number. WhatsApp is not used to connect.\n\n'
+        'Already have Fumble? Open the app and connect.';
+  }
 
   static const String halfFumblePendingInviteTitle = 'Fumble invitation';
   static const String halfFumblePendingInviteBody =
@@ -821,6 +832,10 @@ abstract final class AppConstant {
   static const String inviteeNameRequired = 'Please enter their full name';
   static const String emailRequired = 'Please enter your email';
   static const String inviteeEmailRequired = 'Please enter their email address';
+  static const String inviteeContactRequired =
+      'Enter their email or phone number.';
+  static const String halfFumbleContactMismatch =
+      'Sign in with the invited email, or add the invited phone number. A different email or phone cannot accept this invite.';
   static const String emailInvalid = 'Enter a valid email';
   static const String inviteeEmailInvalid =
       'Enter a valid email address for the invitation';
@@ -838,6 +853,8 @@ abstract final class AppConstant {
   static const String passwordMismatch = 'Passwords do not match';
   static const String phoneRequired = 'Please enter your phone number';
   static const String phoneInvalid = 'Enter a valid phone number';
+  static const String phoneAlreadyUsed =
+      'This phone number is already used by another account.';
   static const String photoRequired = 'Please add a photo to continue';
   static const String selectCountry = 'Select country';
   static const String searchCountry = 'Search country';

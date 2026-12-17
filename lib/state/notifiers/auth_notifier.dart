@@ -182,7 +182,9 @@ class AuthNotifier extends Notifier<AuthUiState> {
   }
 
   void _goToNextRoute() {
-    ref.read(onboardingNotifierProvider.notifier).navigateAfterAuth();
+    ref.read(onboardingNotifierProvider.notifier).navigateAfterAuth(
+          openMyFumble: true,
+        );
   }
 
   void _resetSessionState() {

@@ -18,11 +18,13 @@ abstract final class HalfFumbleInviteShare {
   HalfFumbleInviteShare._();
 
   static String message({
-    required String invitedEmail,
     required String storeUrl,
+    String invitedEmail = '',
+    String invitedPhone = '',
   }) {
     return AppConstant.halfFumbleShareMessage(
       invitedEmail: invitedEmail,
+      invitedPhone: invitedPhone,
       storeUrl: storeUrl,
     );
   }
@@ -78,13 +80,18 @@ abstract final class HalfFumbleInviteShare {
   /// If only system share is available, opens it directly.
   static Future<void> present({
     required BuildContext context,
-    required String invitedEmail,
+    String invitedEmail = '',
+    String invitedPhone = '',
     required String storeUrl,
     String? phone,
     String? whatsApp,
   }) async {
+    final matchPhone = invitedPhone.trim().isNotEmpty
+        ? invitedPhone.trim()
+        : (phone?.trim() ?? '');
     final body = message(
       invitedEmail: invitedEmail,
+      invitedPhone: matchPhone,
       storeUrl: storeUrl,
     );
     final smsPhone = phone?.trim() ?? '';

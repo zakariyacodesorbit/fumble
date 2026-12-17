@@ -28,6 +28,14 @@
       "collectionGroup": "invitations",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "normalizedPhone", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "invitations",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "inviterUserId", "order": "ASCENDING" },
         { "fieldPath": "normalizedEmail", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
